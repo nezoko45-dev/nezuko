@@ -45,135 +45,24 @@ function nextCell(start,goal){
  if(!found)return null;let cur=found,prev=found,guard=0;while(cur!==start&&guard++<900){prev=cur;cur=came.get(cur.x+','+cur.z);if(!cur)return null}return prev
 }
 function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(2,Math.ceil(d/.7));for(let i=1;i<steps;i++){const t=i/steps;if(cellBlocked({x:x1+(x2-x1)*t,z:z1+(z2-z1)*t}))return false}return true}
-// Match FPE's expanded-AABB segment collision test and 0.42 clearance.
-function nezukoPointClear(x,z,pad=.42){
- for(const group of city.children)for(const obj of group.children){
-  const b=obj.userData.navBox;if(!b||b.max.y<=.1)continue;
-  if(x>=b.min.x-pad&&x<=b.max.x+pad&&z>=b.min.z-pad&&z<=b.max.z+pad)return false;
+// Nezuko navigation intentionally performs NO collision checks.
+ // She moves directly toward her target, passing through obstacles and boundaries.
+ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
+  const ud=obj.userData||(obj.userData={}),p=obj.position,frameDt=Math.max(0,Math.min(dt,.05));
+  if(frameDt<=0||speed<=0)return false;
+  ud.candidatePositions=[];
+  ud.selectedCandidate={x:tx,z:tz};
+  ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;
+  const dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);
+  if(distance<.02)return false;
+  const step=Math.min(speed*frameDt,distance),vx=dx/distance,vz=dz/distance;
+  p.x+=vx*step;p.z+=vz*step;
+  const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
+  obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
+  ud.steeringVector={x:vx,z:vz};
+  return true;
  }
- return true;
-}
-function nezukoSegmentClear(x1,z1,x2,z2,pad=.42){
- const mx=(x1+x2)*.5,mz=(z1+z2)*.5,r=Math.hypot(x2-x1,z2-z1)*.5+pad+.5;
- for(const group of city.children)for(const obj of group.children){
-  const b=obj.userData.navBox;if(!b||b.max.y<=.1)continue;
-  const cx=Math.max(b.min.x,Math.min(mx,b.max.x)),cz=Math.max(b.min.z,Math.min(mz,b.max.z));
-  if(Math.hypot(cx-mx,cz-mz)>r+Math.hypot(b.max.x-b.min.x,b.max.z-b.min.z))continue;
-  const minX=b.min.x-pad,maxX=b.max.x+pad,minZ=b.min.z-pad,maxZ=b.max.z+pad;
-  let lo=0,hi=1;
-  for(const [origin,delta,min,max] of [[x1,x2-x1,minX,maxX],[z1,z2-z1,minZ,maxZ]]){
-   if(Math.abs(delta)<1e-9){if(origin<min||origin>max){lo=2;break}}
-   else{let q=(min-origin)/delta,t=(max-origin)/delta;if(q>t){const v=q;q=t;t=v}lo=Math.max(lo,q);hi=Math.min(hi,t);if(hi<lo)break}
-  }
-  if(hi>=lo&&lo<=1&&hi>=0)return false;
- }
- return true;
-}
-function nezukoSegmentBoxEntry(x1,z1,x2,z2,b,r=.42){
- // Slab test against the obstacle bounds expanded by the actor's clearance radius.
- const minX=b.min.x-r,maxX=b.max.x+r,minZ=b.min.z-r,maxZ=b.max.z+r;
- const dx=x2-x1,dz=z2-z1;let lo=0,hi=1;
- for(const [origin,delta,min,max] of [[x1,dx,minX,maxX],[z1,dz,minZ,maxZ]]){
-  if(Math.abs(delta)<1e-8){if(origin<min||origin>max)return null;continue}
-  let t1=(min-origin)/delta,t2=(max-origin)/delta;if(t1>t2){const t=t1;t1=t2;t2=t}
-  lo=Math.max(lo,t1);hi=Math.min(hi,t2);if(lo>hi)return null;
- }
- return hi>=0&&lo<=1?Math.max(0,lo):null;
-}
-// FPE-style navigation: first target-line blocker, then a 64-point perimeter chain.
-function nezukoRayFirstBlocker(ax,az,bx,bz,r=.42){
- const mx=(ax+bx)*.5,mz=(az+bz)*.5,reach=Math.hypot(bx-ax,bz-az)*.5+1.2;
- const hits=[];
- for(const group of city.children)for(const obstacle of group.children){
-  const box=obstacle.userData.navBox;if(!box||box.max.y<=.1)continue;
-  const cx=(box.min.x+box.max.x)*.5,cz=(box.min.z+box.max.z)*.5;
-  if(Math.hypot(cx-mx,cz-mz)>reach+Math.hypot(box.max.x-box.min.x,box.max.z-box.min.z))continue;
-  const t=nezukoSegmentBoxEntry(ax,az,bx,bz,box,r);
-  if(t!==null)hits.push({box,t});
- }
- hits.sort((a,b)=>a.t-b.t);
- return hits[0]||null;
-}
-function nezukoBuildCandidateChain(obj,tx,tz,blocker,r=.42){
- const p=obj.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);
- if(distance<.2)return [{x:tx,z:tz,direct:true}];
- const b=blocker.box,pad=1.3;
- const minX=b.min.x-pad,maxX=b.max.x+pad,minZ=b.min.z-pad,maxZ=b.max.z+pad;
- const cx=(minX+maxX)*.5,cz=(minZ+maxZ)*.5,rx=(maxX-minX)*.5,rz=(maxZ-minZ)*.5;
- const entries=[];
- for(const group of city.children)for(const obstacle of group.children){
-  const box=obstacle.userData.navBox;if(!box||box.max.y<=.1)continue;
-  if(Math.hypot((box.min.x+box.max.x)*.5-(p.x+tx)*.5,(box.min.z+box.max.z)*.5-(p.z+tz)*.5)<distance*.5+14)entries.push(box);
- }
- const ring=[];
- for(let i=0;i<64;i++){const a=i*Math.PI*2/64;ring.push({x:cx+Math.cos(a)*rx,z:cz+Math.sin(a)*rz,index:i})}
- const clearPoint=(x,z)=>entries.every(box=>{
-  const qx=Math.max(box.min.x,Math.min(x,box.max.x)),qz=Math.max(box.min.z,Math.min(z,box.max.z));
-  return Math.hypot(x-qx,z-qz)>=r;
- });
- const valid=ring.map(q=>clearPoint(q.x,q.z)),routes=[];
- for(let first=0;first<64;first++){
-  if(!valid[first]||!nezukoSegmentClear(p.x,p.z,ring[first].x,ring[first].z,r))continue;
-  for(const dir of [1,-1]){
-   const chain=[];let previous={x:p.x,z:p.z},ok=true,finished=false,cost=0;
-   for(let step=0;step<64;step++){
-    const index=(first+dir*step+128)%64,q=ring[index];
-    if(!valid[index]||!nezukoSegmentClear(previous.x,previous.z,q.x,q.z,r)){ok=false;break}
-    chain.push({x:q.x,z:q.z,direct:false});cost+=Math.hypot(q.x-previous.x,q.z-previous.z);previous=q;
-    if(nezukoSegmentClear(q.x,q.z,tx,tz,r)){
-     chain.push({x:tx,z:tz,direct:true});cost+=Math.hypot(tx-q.x,tz-q.z);finished=true;break;
-    }
-   }
-   if(ok&&finished)routes.push({chain,cost});
-  }
- }
- routes.sort((a,b)=>a.cost-b.cost);
- obj.userData.candidatePositions=ring.filter((q,i)=>valid[i]).map(q=>({x:q.x,z:q.z}));
- return routes[0]?.chain||[];
-}
-function nezukoGetNavigationChain(obj,tx,tz,r=.42){
- const p=obj.position,blocker=nezukoRayFirstBlocker(p.x,p.z,tx,tz,r);
- if(!blocker){obj.userData.candidatePositions=[];return [{x:tx,z:tz,direct:true}]}
- return nezukoBuildCandidateChain(obj,tx,tz,blocker,r);
-}
-function brakeNezukoVelocity(obj,dt){
- const ud=obj.userData||(obj.userData={}),v=ud.velocity||(ud.velocity=new THREE.Vector3());
- v.multiplyScalar(Math.exp(-7*dt));if(v.lengthSq()<.0004)v.set(0,0,0);
- ud.steeringVector={x:v.x,z:v.z};if(ud.moveDir)ud.moveDir.copy(v).setY(0);
- return v.lengthSq()>.0025;
-}
-function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
- const ud=obj.userData||(obj.userData={}),p=obj.position,r=.42,frameDt=Math.max(0,Math.min(dt,.05));
- if(frameDt<=0||speed<=0)return false;
- const targetChanged=ud.fpeCandidateTarget&&Math.hypot(ud.fpeCandidateTarget.x-tx,ud.fpeCandidateTarget.z-tz)>2.2;
- if(targetChanged){ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0}
- ud.fpeCandidateTarget={x:tx,z:tz};
- let chain=ud.fpeCandidateChain,index=ud.fpeCandidateIndex||0;
- if(chain&&index<chain.length&&Math.hypot(chain[index].x-p.x,chain[index].z-p.z)<.48)index++;
- if(chain&&index<chain.length&&!nezukoSegmentClear(p.x,p.z,chain[index].x,chain[index].z,r)){chain=null;index=0}
- if(!chain||index>=chain.length){
-  chain=nezukoGetNavigationChain(obj,tx,tz,r);
-  if(!chain?.length){ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;return false}
-  index=0;ud.fpeCandidateChain=chain;
- }
- const waypoint=chain[index],dx=waypoint.x-p.x,dz=waypoint.z-p.z,distance=Math.hypot(dx,dz);
- ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
- if(distance<.02){ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;return false}
- if(!nezukoSegmentClear(p.x,p.z,waypoint.x,waypoint.z,r)){
-  ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;return false;
- }
- const step=Math.min(speed*frameDt,distance),vx=dx/distance,vz=dz/distance;
- const nx=p.x+vx*step,nz=p.z+vz*step;
- if(!nezukoSegmentClear(p.x,p.z,nx,nz,r)){
-  ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;return false;
- }
- p.x=nx;p.z=nz;ud.fpeCandidateIndex=index;
- const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
- obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
- ud.steeringVector={x:vx,z:vz};
- return true;
-}
-function curvedSteer(actor,target,speed,dt){
+ function curvedSteer(actor,target,speed,dt){
  const dx=target.x-actor.position.x,dz=target.z-actor.position.z,dist=Math.hypot(dx,dz);
  if(dist<.01)return;
  const ud=actor.userData,desiredX=dx/dist,desiredZ=dz/dist;
