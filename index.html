@@ -121,7 +121,10 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
   const score=remain+travel*.12+(1-continuity)*.65-progress*.12;
   if(score<bestScore){bestScore=score;best={x,z,score}}
  }
- if(best)obj.userData.selectedCandidateLock={x:best.x,z:best.z};
+ if(best){
+  best.box=box;
+  obj.userData.selectedCandidateLock={x:best.x,z:best.z,box};
+ }
  return best;
 }
 function brakeNezukoVelocity(obj,dt){
@@ -159,6 +162,32 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   for(let scale=.5;scale>=.0625;scale*=.5){
    nx=p.x+dx/dist*speed*dt*scale;nz=p.z+dz/dist*speed*dt*scale;
    if(nezukoSegmentClear(p.x,p.z,nx,nz,r)){accepted=true;velocity.set(dx/dist*speed*scale,0,dz/dist*speed*scale);break}
+  }
+ }
+ // If the locked point is on the far side of its blocker, walk around that
+ // same object's perimeter. The destination stays locked; only the local
+ // steering point advances around the edge until target LOS opens.
+ const lock=ud.selectedCandidateLock,box=lock&&lock.box;
+ if(!accepted&&box){
+  const cx=(box.min.x+box.max.x)*.5,cz=(box.min.z+box.max.z)*.5;
+  const hx=(box.max.x-box.min.x)*.5,hz=(box.max.z-box.min.z)*.5;
+  const fromAngle=Math.atan2(p.z-cz,p.x-cx),toAngle=Math.atan2(lock.z-cz,lock.x-cx);
+  const delta=Math.atan2(Math.sin(toAngle-fromAngle),Math.cos(toAngle-fromAngle));
+  const first=Math.sign(delta)||1;
+  for(const turn of [first,-first]){
+   for(const amount of [.18,.10,.055,.025]){
+    const angle=fromAngle+turn*amount,ux=Math.cos(angle),uz=Math.sin(angle);
+    const radius=Math.abs(ux)*hx+Math.abs(uz)*hz+r+.55;
+    const wx=cx+ux*radius,wz=cz+uz*radius;
+    const qx=wx-p.x,qz=wz-p.z,qd=Math.hypot(qx,qz);
+    if(qd<.02)continue;
+    const travel=Math.min(speed*Math.max(0,dt),qd);
+    nx=p.x+qx/qd*travel;nz=p.z+qz/qd*travel;
+    if(nezukoSegmentClear(p.x,p.z,nx,nz,r)){
+     accepted=true;velocity.set(qx/qd*speed,0,qz/qd*speed);break;
+    }
+   }
+   if(accepted)break;
   }
  }
  if(!accepted){
