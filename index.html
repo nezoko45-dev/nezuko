@@ -75,6 +75,14 @@ function nezukoSegmentBoxEntry(x1,z1,x2,z2,b,r=.82){
 }
 function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
  const p=obj.position,targetDist=Math.hypot(tx-p.x,tz-p.z),blockers=[];
+ // Keep the same chosen point until Nezuko has a clear line of sight to her target.
+ const locked=obj.userData.selectedCandidateLock;
+ if(nezukoSegmentClear(p.x,p.z,tx,tz,r)){
+  obj.userData.selectedCandidateLock=null;
+  return {x:tx,z:tz,score:targetDist};
+ }
+ if(locked&&nezukoPointClear(locked.x,locked.z,r))return locked;
+ obj.userData.selectedCandidateLock=null;
  // Identify blockers by testing the actual target segment against each object.
  for(const group of city.children)for(const obstacle of group.children){
   const box=obstacle.userData.navBox;if(!box||box.max.y<=.1)continue;
@@ -97,7 +105,6 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
   }
  }
  obj.userData.candidatePositions=visibleCandidates;
- if(!blockers.length&&nezukoSegmentClear(p.x,p.z,tx,tz,r))return {x:tx,z:tz,score:targetDist};
  if(!blockers.length)return null;
  const box=blockers[0].box,cx=(box.min.x+box.max.x)*.5,cz=(box.min.z+box.max.z)*.5;
  const hx=(box.max.x-box.min.x)*.5,hz=(box.max.z-box.min.z)*.5;
@@ -114,6 +121,7 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
   const score=remain+travel*.12+(1-continuity)*.65-progress*.12;
   if(score<bestScore){bestScore=score;best={x,z,score}}
  }
+ if(best)obj.userData.selectedCandidateLock={x:best.x,z:best.z};
  return best;
 }
 function brakeNezukoVelocity(obj,dt){
@@ -130,7 +138,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  if(!candidate){brakeNezukoVelocity(obj,dt);return false}
  ud.selectedCandidate={x:candidate.x,z:candidate.z};
  let dx=candidate.x-p.x,dz=candidate.z-p.z,dist=Math.hypot(dx,dz);
- if(dist<.35){dx=tx-p.x;dz=tz-p.z;dist=Math.hypot(dx,dz)}
+ if(dist<.12){brakeNezukoVelocity(obj,dt);return false}
  if(dist<.01){brakeNezukoVelocity(obj,dt);return false}
  const desiredX=dx/dist*speed,desiredZ=dz/dist*speed,ax=desiredX-velocity.x,az=desiredZ-velocity.z;
  const change=Math.hypot(ax,az),maxChange=10.5*Math.max(0,dt),scale=change>maxChange&&change>0?maxChange/change:1;
