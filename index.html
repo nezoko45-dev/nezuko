@@ -86,12 +86,16 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
     const facing=(rx/len)*headingX+(rz/len)*headingZ;
     return {...q,len,facing,targetDistance:Math.hypot(tx-q.x,tz-q.z)};
    }).filter(q=>q.facing>-.15&&q.len>.65);
-   const clear=candidates.filter(q=>{
+   // Keep every tested candidate ray for the G gizmo: green = clear, red = blocked.
+   const clear=[];
+   ud.candidateRayCandidates=candidates.map(q=>{
+    let isClear=true;
     for(const group of city.children)for(const obstacle of group.children){
      const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
-     if(segmentHitsBox(p.x,p.z,q.x,q.z,b))return false;
+     if(segmentHitsBox(p.x,p.z,q.x,q.z,b)){isClear=false;break}
     }
-    return true;
+    if(isClear)clear.push(q);
+    return {x:q.x,z:q.z,clear:isClear};
    });
    ud.clearCandidatePositions=clear.map(q=>({x:q.x,z:q.z}));
    clear.sort((a,b)=>a.targetDistance-b.targetDistance);
@@ -212,6 +216,25 @@ function updateCandidateGizmo(actor,key='boss'){
  const pick=actor?.userData?.selectedCandidate;
  selected.visible=!!pick;
  if(pick)selected.position.set(pick.x,.42,pick.z);
+ // Draw all tested candidate rays, not just the selected ray.
+ let allRays=group.userData.allCandidateRays;
+ if(!allRays){
+  allRays=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.82,depthTest:false}));
+  allRays.renderOrder=19;group.add(allRays);group.userData.allCandidateRays=allRays;
+ }
+ const rayCandidates=actor?.userData?.candidateRayCandidates||[];
+ const rayPositions=new Float32Array(rayCandidates.length*6),rayColors=new Float32Array(rayCandidates.length*6);
+ for(let i=0;i<rayCandidates.length;i++){
+  const q=rayCandidates[i],k=i*6;
+  rayPositions[k]=actor.position.x;rayPositions[k+1]=.34;rayPositions[k+2]=actor.position.z;
+  rayPositions[k+3]=q.x;rayPositions[k+4]=.34;rayPositions[k+5]=q.z;
+  const c=q.clear?[.15,1,.42]:[1,.18,.2];
+  rayColors.set(c,k);rayColors.set(c,k+3);
+ }
+ allRays.geometry.dispose();allRays.geometry=new THREE.BufferGeometry();
+ allRays.geometry.setAttribute('position',new THREE.BufferAttribute(rayPositions,3));
+ allRays.geometry.setAttribute('color',new THREE.BufferAttribute(rayColors,3));
+ allRays.visible=rayCandidates.length>0;
  let rayLine=group.userData.candidateRayLine;
  if(!rayLine){
   rayLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x39ff91,transparent:true,opacity:.95,depthTest:false}));
