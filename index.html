@@ -126,11 +126,15 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
   const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);
   if(wd<.02)return false;
-  const step=Math.min(speed*frameDt,wd),vx=wx/wd,vz=wz/wd;
-  p.x+=vx*step;p.z+=vz*step;
-  const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
+  // Candidate ray: cast a straight guidance line from Nezuko to the
+  // currently selected candidate (or directly to the target when unobstructed).
+  const rayLength=Math.hypot(wx,wz)||1,rayX=wx/rayLength,rayZ=wz/rayLength;
+  ud.candidateRay={originX:p.x,originZ:p.z,directionX:rayX,directionZ:rayZ,length:rayLength,
+   endX:waypoint.x,endZ:waypoint.z};
+  const step=Math.min(speed*frameDt,wd);
+  p.x+=rayX*step;p.z+=rayZ*step;
+  const yaw=Math.atan2(rayX,rayZ),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
   obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
-  ud.steeringVector={x:vx,z:vz};
   return true;
  }
  function curvedSteer(actor,target,speed,dt){
@@ -215,6 +219,20 @@ function updateCandidateGizmo(actor,key='boss'){
  const pick=actor?.userData?.selectedCandidate;
  selected.visible=!!pick;
  if(pick)selected.position.set(pick.x,.42,pick.z);
+ let rayLine=group.userData.candidateRayLine;
+ if(!rayLine){
+  rayLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x39ff91,transparent:true,opacity:.95,depthTest:false}));
+  rayLine.renderOrder=22;group.add(rayLine);group.userData.candidateRayLine=rayLine;
+ }
+ const ray=actor?.userData?.candidateRay;
+ if(ray&&Number.isFinite(ray.endX)&&Number.isFinite(ray.endZ)){
+  rayLine.geometry.dispose();
+  rayLine.geometry=new THREE.BufferGeometry().setFromPoints([
+   new THREE.Vector3(actor.position.x,.36,actor.position.z),
+   new THREE.Vector3(ray.endX,.36,ray.endZ)
+  ]);
+  rayLine.visible=true;
+ }else rayLine.visible=false;
 }
 
 const navMap=new Map(nav.map(n=>[n.x+','+n.z,n])),navKeys=new Set(navMap.keys());let gridCenterX=NaN,gridCenterZ=NaN;
