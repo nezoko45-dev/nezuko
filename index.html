@@ -106,7 +106,7 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
   const angle=i*Math.PI*2/68,ux=Math.cos(angle),uz=Math.sin(angle);
   const radius=Math.abs(ux)*hx+Math.abs(uz)*hz+r+.55;
   const x=cx+ux*radius,z=cz+uz*radius;
-  if(!nezukoPointClear(x,z,r)||!nezukoSegmentClear(p.x,p.z,x,z,r))continue;
+  if(!nezukoPointClear(x,z,r))continue; // Candidate eligibility depends on its position, not line of sight.
   const travel=Math.hypot(x-p.x,z-p.z),remain=Math.hypot(tx-x,tz-z);
   const old=obj.userData.steeringVector||{x:(tx-p.x)/(targetDist||1),z:(tz-p.z)/(targetDist||1)};
   const continuity=(x-p.x)/Math.max(.001,travel)*old.x+(z-p.z)/Math.max(.001,travel)*old.z;
