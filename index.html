@@ -45,17 +45,62 @@ function nextCell(start,goal){
  if(!found)return null;let cur=found,prev=found,guard=0;while(cur!==start&&guard++<900){prev=cur;cur=came.get(cur.x+','+cur.z);if(!cur)return null}return prev
 }
 function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(2,Math.ceil(d/.7));for(let i=1;i<steps;i++){const t=i/steps;if(cellBlocked({x:x1+(x2-x1)*t,z:z1+(z2-z1)*t}))return false}return true}
-// Nezuko navigation intentionally performs NO collision checks.
- // She moves directly toward her target, passing through obstacles and boundaries.
+// Candidate navigation without collision validation: select perimeter points around the
+ // nearest obstacle intersecting the actor-to-target corridor, then steer through them.
  function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   const ud=obj.userData||(obj.userData={}),p=obj.position,frameDt=Math.max(0,Math.min(dt,.05));
   if(frameDt<=0||speed<=0)return false;
-  ud.candidatePositions=[];
-  ud.selectedCandidate={x:tx,z:tz};
-  ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;
-  const dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);
+  const dx=tx-p.x,dz=tz-p.z,d2=dx*dx+dz*dz,distance=Math.sqrt(d2);
   if(distance<.02)return false;
-  const step=Math.min(speed*frameDt,distance),vx=dx/distance,vz=dz/distance;
+  let chosen=null,bestAlong=Infinity;
+  for(const group of city.children)for(const obstacle of group.children){
+   const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
+   const cx=(b.min.x+b.max.x)*.5,cz=(b.min.z+b.max.z)*.5;
+   const t=Math.max(0,Math.min(1,((cx-p.x)*dx+(cz-p.z)*dz)/(d2||1)));
+   const qx=p.x+dx*t,qz=p.z+dz*t;
+   const ex=(b.max.x-b.min.x)*.5+1.4,ez=(b.max.z-b.min.z)*.5+1.4;
+   const nx=Math.max(0,Math.abs(cx-qx)-ex),nz=Math.max(0,Math.abs(cz-qz)-ez);
+   const corridorGap=Math.hypot(nx,nz);
+   if(t>.025&&t<.98&&corridorGap<1.25&&t<bestAlong){bestAlong=t;chosen={b,cx,cz,ex,ez}}
+  }
+  let waypoint={x:tx,z:tz};
+  ud.candidatePositions=[];
+  if(chosen){
+   const ring=[];
+   for(let i=0;i<64;i++){
+    const a=i*Math.PI*2/64;
+    const q={x:chosen.cx+Math.cos(a)*chosen.ex,z:chosen.cz+Math.sin(a)*chosen.ez,index:i};
+    ring.push(q);
+   }
+   ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
+   const current=ud.fpeCandidateChain,idx=ud.fpeCandidateIndex||0;
+   if(!current||!current.length||idx>=current.length||ud.fpeCandidateObstacle!==chosen.b){
+    let best=null,bestCost=Infinity;
+    for(const q of ring){
+     const cost=Math.hypot(q.x-p.x,q.z-p.z)+Math.hypot(tx-q.x,tz-q.z);
+     if(cost<bestCost){bestCost=cost;best=q}
+    }
+    const dirA=Math.atan2(best.z-chosen.cz,best.x-chosen.cx);
+    const targetA=Math.atan2(tz-chosen.cz,tx-chosen.cx);
+    let delta=Math.atan2(Math.sin(targetA-dirA),Math.cos(targetA-dirA));
+    const direction=delta>=0?1:-1;
+    const chain=[];
+    let index=best.index;
+    for(let n=0;n<12;n++){const q=ring[index];chain.push({x:q.x,z:q.z});index=(index+direction+64)%64}
+    chain.push({x:tx,z:tz});
+    ud.fpeCandidateChain=chain;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=chosen.b;
+   }
+   const chain=ud.fpeCandidateChain;
+   let index=ud.fpeCandidateIndex||0;
+   while(index<chain.length-1&&Math.hypot(chain[index].x-p.x,chain[index].z-p.z)<.65)index++;
+   ud.fpeCandidateIndex=index;waypoint=chain[index];
+  }else{
+   ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=null;
+  }
+  ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
+  const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);
+  if(wd<.02)return false;
+  const step=Math.min(speed*frameDt,wd),vx=wx/wd,vz=wz/wd;
   p.x+=vx*step;p.z+=vz*step;
   const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
   obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
