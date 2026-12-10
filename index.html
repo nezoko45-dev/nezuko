@@ -79,20 +79,26 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    for(let i=1;i<n;i++){const t=i/(n-1);ring.push({x:right-(right-left)*t,z:front})}
    for(let i=1;i<n-1;i++){const t=i/(n-1);ring.push({x:left,z:front-(front-back)*t})}
    ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
-   // Keep one LOS check to the target; do not raycast individual candidates.
+   // Cast a candidate ray from Nezuko to every nearby perimeter point.
    let losBlocked=false;
+   const obstacles=[];
    for(const group of city.children)for(const obstacle of group.children){
     const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
-    if(segmentHitsBox(p.x,p.z,tx,tz,b)){losBlocked=true;break}
+    obstacles.push(b);
+    if(segmentHitsBox(p.x,p.z,tx,tz,b))losBlocked=true;
    }
    ud.losBlocked=losBlocked;
-   ud.candidateRayCandidates=[];
+   ud.candidateRayCandidates=ring.map(q=>{
+    let clear=true;
+    for(const b of obstacles){if(segmentHitsBox(p.x,p.z,q.x,q.z,b)){clear=false;break}}
+    return {x:q.x,z:q.z,clear,targetDistance:Math.hypot(tx-q.x,tz-q.z),rayLength:Math.hypot(q.x-p.x,q.z-p.z)};
+   });
+   const clearRays=ud.candidateRayCandidates.filter(q=>q.clear);
+   clearRays.sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
    if(losBlocked){
-    const candidates=ring.map(q=>({...q,targetDistance:Math.hypot(tx-q.x,tz-q.z)}));
-    candidates.sort((a,b)=>a.targetDistance-b.targetDistance);
-    const pick=candidates[0];
+    const pick=clearRays[0];
     if(pick){ud.singleCandidate={x:pick.x,z:pick.z};ud.singleCandidateObstacle=chosen.b;waypoint=ud.singleCandidate;}
-    else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
+    else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;waypoint={x:p.x,z:p.z};}
    }else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
   }else{
    ud.singleCandidate=null;ud.singleCandidateObstacle=null;
@@ -202,6 +208,24 @@ function updateCandidateGizmo(actor,key='boss'){
  const pick=actor?.userData?.selectedCandidate;
  selected.visible=!!pick;
  if(pick)selected.position.set(pick.x,.42,pick.z);
+ // Draw every tested candidate ray: green means clear, red means blocked.
+ let allCandidateRays=group.userData.allCandidateRays;
+ if(!allCandidateRays){
+  allCandidateRays=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.8,depthTest:false}));
+  allCandidateRays.renderOrder=22;group.add(allCandidateRays);group.userData.allCandidateRays=allCandidateRays;
+ }
+ const rayTests=actor?.userData?.candidateRayCandidates||[];
+ const rayPositions=[],rayColors=[];
+ for(const q of rayTests){
+  rayPositions.push(actor.position.x,.34,actor.position.z,q.x,.34,q.z);
+  const color=q.clear?new THREE.Color(0x38e879):new THREE.Color(0xff4545);
+  rayColors.push(color.r,color.g,color.b,color.r,color.g,color.b);
+ }
+ allCandidateRays.geometry.dispose();
+ allCandidateRays.geometry=new THREE.BufferGeometry();
+ allCandidateRays.geometry.setAttribute('position',new THREE.Float32BufferAttribute(rayPositions,3));
+ allCandidateRays.geometry.setAttribute('color',new THREE.Float32BufferAttribute(rayColors,3));
+ allCandidateRays.visible=rayTests.length>0;
  // Draw the target LOS ray and the active candidate ray.
  let candidateLine=group.userData.candidateLine;
  if(!candidateLine){
