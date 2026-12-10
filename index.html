@@ -66,17 +66,42 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   let waypoint={x:tx,z:tz};
   ud.candidatePositions=[];
   if(chosen){
-   const ring=[];
-   for(let i=0;i<64;i++){
-    const a=i*Math.PI*2/64;
-    ring.push({x:chosen.cx+Math.cos(a)*chosen.ex,z:chosen.cz+Math.sin(a)*chosen.ez,index:i});
+   // Build a rectangular perimeter, not an ellipse/circle.
+   const ring=[],segments=16;
+   const left=chosen.cx-chosen.ex,right=chosen.cx+chosen.ex;
+   const back=chosen.cz-chosen.ez,front=chosen.cz+chosen.ez;
+   for(let i=0;i<segments;i++){
+    const t=i/segments;
+    ring.push({x:left+(right-left)*t,z:back,index:ring.length});
+   }
+   for(let i=0;i<segments;i++){
+    const t=i/segments;
+    ring.push({x:right,z:back+(front-back)*t,index:ring.length});
+   }
+   for(let i=0;i<segments;i++){
+    const t=i/segments;
+    ring.push({x:right-(right-left)*t,z:front,index:ring.length});
+   }
+   for(let i=0;i<segments;i++){
+    const t=i/segments;
+    ring.push({x:left,z:front-(front-back)*t,index:ring.length});
    }
    ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
    // Choose ONE perimeter candidate. Do not build or follow a multi-point chain.
    const locked=ud.singleCandidateObstacle===chosen.b?ud.singleCandidate:null;
    if(!locked){
+    // Only consider the object's left/right end zones relative to travel.
+    // This avoids selecting points along the long side directly beside the actor.
+    const travelLen=Math.hypot(dx,dz)||1,perpX=-dz/travelLen,perpZ=dx/travelLen;
+    let minSide=Infinity,maxSide=-Infinity;
+    for(const q of ring){const side=(q.x-chosen.cx)*perpX+(q.z-chosen.cz)*perpZ;minSide=Math.min(minSide,side);maxSide=Math.max(maxSide,side)}
+    const endBand=Math.max(.35,(maxSide-minSide)*.18);
+    const endCandidates=ring.filter(q=>{
+     const side=(q.x-chosen.cx)*perpX+(q.z-chosen.cz)*perpZ;
+     return side<=minSide+endBand||side>=maxSide-endBand;
+    });
     let best=null,bestCost=Infinity;
-    for(const q of ring){
+    for(const q of endCandidates){
      const cost=Math.hypot(q.x-p.x,q.z-p.z)+Math.hypot(tx-q.x,tz-q.z);
      if(cost<bestCost){bestCost=cost;best=q}
     }
