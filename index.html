@@ -61,7 +61,7 @@ function nezukoSegmentClear(x1,z1,x2,z2,r=.82){
 function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
  const p=obj.position,targetDist=Math.hypot(tx-p.x,tz-p.z);
  if(nezukoSegmentClear(p.x,p.z,tx,tz,r))return {x:tx,z:tz,score:targetDist};
- let best=null,bestScore=Infinity;
+ let best=null,bestScore=Infinity;const visibleCandidates=[];
  // Generate 68 perimeter candidates around every nearby obstacle.
  for(const group of city.children)for(const obstacle of group.children){
   const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
@@ -73,6 +73,7 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
    const radius=Math.abs(ux)*hx+Math.abs(uz)*hz+r+.5;
    const x=cx+ux*radius,z=cz+uz*radius;
    if(!nezukoPointClear(x,z,r)||!nezukoSegmentClear(p.x,p.z,x,z,r))continue;
+   visibleCandidates.push({x,z});
    const remain=Math.hypot(tx-x,tz-z),travel=Math.hypot(x-p.x,z-p.z);
    if(remain>targetDist+1.5)continue;
    let clearance=4;
@@ -88,6 +89,7 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
    if(score<bestScore){bestScore=score;best={x,z,score,clearance}}
   }
  }
+ obj.userData.candidatePositions=visibleCandidates;
  return best;
 }
 function brakeNezukoVelocity(obj,dt){
@@ -150,7 +152,7 @@ function curvedSteer(actor,target,speed,dt){
  actor.position.x+=v.x*step;actor.position.z+=v.z*step;
 }
 function navMove(actor,target,speed,dt){curvedSteer(actor,target,speed,dt);return true}
-const steeringGizmos=new Map(),steeringTrails=new Map(),particleRouteGizmos=new Map(),particleNextGizmos=new Map();let showSteeringVector=false;
+const steeringGizmos=new Map(),steeringTrails=new Map(),particleRouteGizmos=new Map(),particleNextGizmos=new Map();let showSteeringVector=false,showCandidateGizmos=false;const candidateGizmoObjects=new Map();
 const vectorToggle=document.getElementById('vectorToggle');
 vectorToggle.addEventListener('click',()=>{
  showSteeringVector=!showSteeringVector;
@@ -183,6 +185,28 @@ function updateSteeringGizmo(actor,key,color){
  }
 }
 
+
+function updateCandidateGizmo(actor,key='boss'){
+ let group=candidateGizmoObjects.get(key);
+ if(!group){group=new THREE.Group();scene.add(group);candidateGizmoObjects.set(key,group)}
+ group.visible=showCandidateGizmos;
+ if(!showCandidateGizmos)return;
+ const points=actor?.userData?.candidatePositions||[];
+ let dots=group.userData.dots;
+ if(!dots){
+  const geometry=new THREE.BufferGeometry(),material=new THREE.PointsMaterial({color:0xffbd55,size:.24,sizeAttenuation:true,depthTest:false});
+  dots=new THREE.Points(geometry,material);dots.renderOrder=20;group.add(dots);group.userData.dots=dots;
+ }
+ const positions=new Float32Array(points.length*3);
+ for(let i=0;i<points.length;i++){positions[i*3]=points[i].x;positions[i*3+1]=.28;positions[i*3+2]=points[i].z}
+ dots.geometry.dispose();dots.geometry=new THREE.BufferGeometry();dots.geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+ let selected=group.userData.selected;
+ if(!selected){selected=new THREE.Mesh(new THREE.SphereGeometry(.34,12,10),new THREE.MeshBasicMaterial({color:0x39ff91,depthTest:false}));selected.renderOrder=21;group.add(selected);group.userData.selected=selected}
+ const pick=actor?.userData?.selectedCandidate;
+ selected.visible=!!pick;
+ if(pick)selected.position.set(pick.x,.42,pick.z);
+}
+
 const navMap=new Map(nav.map(n=>[n.x+','+n.z,n])),navKeys=new Set(navMap.keys());let gridCenterX=NaN,gridCenterZ=NaN;
 function ensureGridAround(p){
  const cx=Math.round(p.x/cell),cz=Math.round(p.z/cell),radius=12;
@@ -207,7 +231,7 @@ const attackNames=['attack','attack_aoe','attack_aoe2'];const attackClips=attack
 },undefined,e=>{console.error(e);document.getElementById('message').textContent='MODEL LOAD FAILED';});
 function cycleAttack(){const key=attackClipKeys[attackCycleIndex++%attackClipKeys.length];if(clips[key]){play(key);currentState='attack';attackTimer=clips[key].duration;document.getElementById('message').textContent='NEZUKO: '+key;return key}return null}
 function play(key){if(!mixer||!clips[key])return;const a=mixer.clipAction(clips[key]);if(currentAction===a)return;a.reset();a.setLoop(key==='die'?THREE.LoopOnce:THREE.LoopRepeat,key==='die'?1:Infinity);a.clampWhenFinished=key==='die';a.fadeIn(.15);if(currentAction)currentAction.fadeOut(.12);a.play();currentAction=a;currentState=key}
-const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyG'&&!e.repeat){showCandidateGizmos=!showCandidateGizmos;for(const group of candidateGizmoObjects.values())group.visible=showCandidateGizmos;console.log('Candidate gizmos:',showCandidateGizmos?'ON':'OFF')}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
 function face(obj,target){const yaw=Math.atan2(target.x-obj.position.x,target.z-obj.position.z);obj.rotation.y=yaw;}
 function burst(pos,color=0xff4c9a,count=60){const geo=new THREE.BufferGeometry(),arr=new Float32Array(count*3),vel=[];for(let i=0;i<count;i++){arr[i*3]=pos.x;arr[i*3+1]=pos.y;arr[i*3+2]=pos.z;vel.push(new THREE.Vector3((Math.random()-.5)*5,Math.random()*5,(Math.random()-.5)*5))}geo.setAttribute('position',new THREE.BufferAttribute(arr,3));const mat=new THREE.PointsMaterial({color,size:.13,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false});const pts=new THREE.Points(geo,mat);scene.add(pts);let t=0;effects.push(dt=>{t+=dt;const a=geo.attributes.position;for(let i=0;i<count;i++){a.array[i*3]+=vel[i].x*dt;a.array[i*3+1]+=vel[i].y*dt-2*dt*t;a.array[i*3+2]+=vel[i].z*dt}a.needsUpdate=true;mat.opacity=Math.max(0,1-t/1.1);if(t>1.1){scene.remove(pts);geo.dispose();mat.dispose();return true}})}
 const effects=[];let fireTrailClock=0,contactDamageClock=0,clawRakeClock=0;function leaveFire(pos){const flame=new THREE.Mesh(new THREE.ConeGeometry(.22,.65,7),new THREE.MeshBasicMaterial({color:Math.random()<.5?0xff4b16:0xffb52e,transparent:true,opacity:.9}));flame.position.set(pos.x,.32,pos.z);flame.rotation.z=(Math.random()-.5)*.5;scene.add(flame);let t=0;effects.push(dt=>{t+=dt;flame.position.y=.32+t*.45;flame.scale.multiplyScalar(1-dt*.7);flame.material.opacity=Math.max(0,.9-t/1.1);if(t>1.1){scene.remove(flame);flame.geometry.dispose();flame.material.dispose();return true}})}
@@ -231,6 +255,6 @@ if(dist>8&&currentState==='attack'){if(currentAction){currentAction.stop();curre
 }if(boss&&!alive&&!respawnPending&&now/1000-deadAt>=45){respawnPending=true;alive=true;boss.visible=false;const spawnPoint=findClearSpawn(player.position,25);updateChunks(spawnPoint);boss.position.copy(findClearSpawn(player.position,25));bossHP=15000;document.getElementById('message').textContent='NEZUKO RETURNS';burst(boss.position.clone().add(new THREE.Vector3(0,1,0)),0xff6cae,80);boss.visible=true;play('respawn');setTimeout(()=>{if(alive)play('idle');respawnPending=false},2200)}
  for(let i=effects.length-1;i>=0;i--)if(effects[i](dt))effects.splice(i,1);
  document.getElementById('bossbar').style.width=bossHP/150+'%';document.getElementById('bossnum').textContent=bossHP+' / 15000';document.getElementById('playerbar').style.width=playerHP+'%';document.getElementById('playernum').textContent=playerHP+' / 100';
- camera.position.set(player.position.x,player.position.y+1.65,player.position.z);camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;if(boss)updateSteeringGizmo(boss,'boss',0xff45ad);for(let i=0;i<survivors.length;i++)updateSteeringGizmo(survivors[i],'ally'+i,0x66ffcc);renderer.render(scene,camera)}
+ camera.position.set(player.position.x,player.position.y+1.65,player.position.z);camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;if(boss){updateSteeringGizmo(boss,'boss',0xff45ad);updateCandidateGizmo(boss,'boss');}for(let i=0;i<survivors.length;i++)updateSteeringGizmo(survivors[i],'ally'+i,0x66ffcc);renderer.render(scene,camera)}
 requestAnimationFrame(loop);addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
