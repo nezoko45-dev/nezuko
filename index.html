@@ -69,32 +69,35 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    const ring=[];
    for(let i=0;i<64;i++){
     const a=i*Math.PI*2/64;
-    const q={x:chosen.cx+Math.cos(a)*chosen.ex,z:chosen.cz+Math.sin(a)*chosen.ez,index:i};
-    ring.push(q);
+    ring.push({x:chosen.cx+Math.cos(a)*chosen.ex,z:chosen.cz+Math.sin(a)*chosen.ez,index:i});
    }
    ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
-   const current=ud.fpeCandidateChain,idx=ud.fpeCandidateIndex||0;
-   if(!current||!current.length||idx>=current.length||ud.fpeCandidateObstacle!==chosen.b){
+   // Choose ONE perimeter candidate. Do not build or follow a multi-point chain.
+   const locked=ud.singleCandidateObstacle===chosen.b?ud.singleCandidate:null;
+   if(!locked){
     let best=null,bestCost=Infinity;
     for(const q of ring){
      const cost=Math.hypot(q.x-p.x,q.z-p.z)+Math.hypot(tx-q.x,tz-q.z);
      if(cost<bestCost){bestCost=cost;best=q}
     }
-    const dirA=Math.atan2(best.z-chosen.cz,best.x-chosen.cx);
-    const targetA=Math.atan2(tz-chosen.cz,tx-chosen.cx);
-    let delta=Math.atan2(Math.sin(targetA-dirA),Math.cos(targetA-dirA));
-    const direction=delta>=0?1:-1;
-    const chain=[];
-    let index=best.index;
-    for(let n=0;n<12;n++){const q=ring[index];chain.push({x:q.x,z:q.z});index=(index+direction+64)%64}
-    chain.push({x:tx,z:tz});
-    ud.fpeCandidateChain=chain;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=chosen.b;
+    ud.singleCandidate={x:best.x,z:best.z};
+    ud.singleCandidateObstacle=chosen.b;
+    ud.singleCandidateReached=false;
    }
-   const chain=ud.fpeCandidateChain;
-   let index=ud.fpeCandidateIndex||0;
-   while(index<chain.length-1&&Math.hypot(chain[index].x-p.x,chain[index].z-p.z)<.65)index++;
-   ud.fpeCandidateIndex=index;waypoint=chain[index];
+   const candidate=ud.singleCandidate;
+   if(candidate&&!ud.singleCandidateReached){
+    if(Math.hypot(candidate.x-p.x,candidate.z-p.z)<.7){
+     ud.singleCandidateReached=true;
+    }else waypoint=candidate;
+   }
+   if(ud.singleCandidateReached){
+    // Once the selected point is reached, continue straight toward the target.
+    // No collision/LOS validation and no candidate-by-candidate traversal.
+    waypoint={x:tx,z:tz};
+   }
   }else{
+   ud.singleCandidate=null;ud.singleCandidateObstacle=null;ud.singleCandidateReached=false;
+
    ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=null;
   }
   ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
