@@ -79,31 +79,22 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    for(let i=1;i<n;i++){const t=i/(n-1);ring.push({x:right-(right-left)*t,z:front})}
    for(let i=1;i<n-1;i++){const t=i/(n-1);ring.push({x:left,z:front-(front-back)*t})}
    ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
-   // Cast candidate rays from Nezuko's current facing direction; retain only unobstructed rays.
-   const headingX=Math.sin(obj.rotation.y),headingZ=Math.cos(obj.rotation.y);
-   const candidates=ring.map(q=>{
-    const rx=q.x-p.x,rz=q.z-p.z,len=Math.hypot(rx,rz)||1;
-    const facing=(rx/len)*headingX+(rz/len)*headingZ;
-    return {...q,len,facing,targetDistance:Math.hypot(tx-q.x,tz-q.z)};
-   }).filter(q=>q.facing>-.15&&q.len>.65);
-   // Keep every tested candidate ray for the G gizmo: green = clear, red = blocked.
-   const clear=[];
-   ud.candidateRayCandidates=candidates.map(q=>{
-    let isClear=true;
-    for(const group of city.children)for(const obstacle of group.children){
-     const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
-     if(segmentHitsBox(p.x,p.z,q.x,q.z,b)){isClear=false;break}
-    }
-    if(isClear)clear.push(q);
-    return {x:q.x,z:q.z,clear:isClear};
-   });
-   ud.clearCandidatePositions=clear.map(q=>({x:q.x,z:q.z}));
-   clear.sort((a,b)=>a.targetDistance-b.targetDistance);
-   const pick=clear[0];
-   if(pick){
-    ud.singleCandidate={x:pick.x,z:pick.z};ud.singleCandidateObstacle=chosen.b;
-    waypoint=ud.singleCandidate;
-   }else{
+   // Keep one LOS check to the target; do not raycast individual candidates.
+   let losBlocked=false;
+   for(const group of city.children)for(const obstacle of group.children){
+    const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
+    if(segmentHitsBox(p.x,p.z,tx,tz,b)){losBlocked=true;break}
+   }
+   ud.losBlocked=losBlocked;
+   ud.candidateRayCandidates=[];
+   if(losBlocked){
+    const candidates=ring.map(q=>({...q,targetDistance:Math.hypot(tx-q.x,tz-q.z)}));
+    candidates.sort((a,b)=>a.targetDistance-b.targetDistance);
+    const pick=candidates[0];
+    if(pick){ud.singleCandidate={x:pick.x,z:pick.z};ud.singleCandidateObstacle=chosen.b;waypoint=ud.singleCandidate;}
+    else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
+   }else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
+  }else{
     // If no candidate ray is clear, keep the current vector aimed toward the target.
     ud.singleCandidate=null;ud.singleCandidateObstacle=null;
    }
@@ -216,39 +207,22 @@ function updateCandidateGizmo(actor,key='boss'){
  const pick=actor?.userData?.selectedCandidate;
  selected.visible=!!pick;
  if(pick)selected.position.set(pick.x,.42,pick.z);
- // Draw all tested candidate rays, not just the selected ray.
- let allRays=group.userData.allCandidateRays;
- if(!allRays){
-  allRays=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.82,depthTest:false}));
-  allRays.renderOrder=19;group.add(allRays);group.userData.allCandidateRays=allRays;
+ // Draw only the target line-of-sight ray; candidate rays are removed.
+ let losLine=group.userData.losLine;
+ if(!losLine){
+  losLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x55ddff,transparent:true,opacity:.9,depthTest:false}));
+  losLine.renderOrder=22;group.add(losLine);group.userData.losLine=losLine;
  }
- const rayCandidates=actor?.userData?.candidateRayCandidates||[];
- const rayPositions=new Float32Array(rayCandidates.length*6),rayColors=new Float32Array(rayCandidates.length*6);
- for(let i=0;i<rayCandidates.length;i++){
-  const q=rayCandidates[i],k=i*6;
-  rayPositions[k]=actor.position.x;rayPositions[k+1]=.34;rayPositions[k+2]=actor.position.z;
-  rayPositions[k+3]=q.x;rayPositions[k+4]=.34;rayPositions[k+5]=q.z;
-  const c=q.clear?[.15,1,.42]:[1,.18,.2];
-  rayColors.set(c,k);rayColors.set(c,k+3);
- }
- allRays.geometry.dispose();allRays.geometry=new THREE.BufferGeometry();
- allRays.geometry.setAttribute('position',new THREE.BufferAttribute(rayPositions,3));
- allRays.geometry.setAttribute('color',new THREE.BufferAttribute(rayColors,3));
- allRays.visible=rayCandidates.length>0;
- let rayLine=group.userData.candidateRayLine;
- if(!rayLine){
-  rayLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x39ff91,transparent:true,opacity:.95,depthTest:false}));
-  rayLine.renderOrder=22;group.add(rayLine);group.userData.candidateRayLine=rayLine;
- }
- const ray=actor?.userData?.candidateRay;
- if(ray&&Number.isFinite(ray.endX)&&Number.isFinite(ray.endZ)){
-  rayLine.geometry.dispose();
-  rayLine.geometry=new THREE.BufferGeometry().setFromPoints([
+ const target=typeof bossTarget!=='undefined'&&bossTarget?bossTarget.position:null;
+ if(target){
+  losLine.geometry.dispose();
+  losLine.geometry=new THREE.BufferGeometry().setFromPoints([
    new THREE.Vector3(actor.position.x,.36,actor.position.z),
-   new THREE.Vector3(ray.endX,.36,ray.endZ)
+   new THREE.Vector3(target.x,.36,target.z)
   ]);
-  rayLine.visible=true;
- }else rayLine.visible=false;
+  losLine.material.color.set(actor.userData?.losBlocked?0xff3030:0x55ddff);
+  losLine.visible=true;
+ }else losLine.visible=false;
 }
 
 const navMap=new Map(nav.map(n=>[n.x+','+n.z,n])),navKeys=new Set(navMap.keys());let gridCenterX=NaN,gridCenterZ=NaN;
