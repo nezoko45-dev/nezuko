@@ -144,13 +144,13 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   stepX=dx/dist*directStep;stepZ=dz/dist*directStep;
   nx=p.x+stepX;nz=p.z+stepZ;
   accepted=nezukoSegmentClear(p.x,p.z,nx,nz,r);
-  if(accepted)velocity.set(dx/dist*speed,dz/dist*speed,0);
+  if(accepted)velocity.set(dx/dist*speed,0,dz/dist*speed);
  }
  // Last-resort short step along the selected candidate bearing, not a full stop.
  if(!accepted){
   for(let scale=.5;scale>=.0625;scale*=.5){
    nx=p.x+dx/dist*speed*dt*scale;nz=p.z+dz/dist*speed*dt*scale;
-   if(nezukoSegmentClear(p.x,p.z,nx,nz,r)){accepted=true;velocity.set(dx/dist*speed*scale,dz/dist*speed*scale,0);break}
+   if(nezukoSegmentClear(p.x,p.z,nx,nz,r)){accepted=true;velocity.set(dx/dist*speed*scale,0,dz/dist*speed*scale);break}
   }
  }
  if(!accepted){
