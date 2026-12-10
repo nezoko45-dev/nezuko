@@ -87,13 +87,22 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
     ring.push({x:left,z:front-(front-back)*t,index:ring.length});
    }
    ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
-   // Generate candidates along every edge of the nearest blocking object's
-   // rectangular bounds. Pick the first candidate relative to Nezuko's position:
-   // the closest edge point, rather than restricting picks to the two end zones.
-   const edgeCandidates=ring.slice().sort((a,b)=>
+   // Select candidates only from the rectangular edge facing Nezuko.
+   // The dominant offset from the obstacle center identifies its front-facing side.
+   const fromX=p.x-chosen.cx,fromZ=p.z-chosen.cz;
+   let frontEdge;
+   if(Math.abs(fromX)/chosen.ex>=Math.abs(fromZ)/chosen.ez){
+    const edgeX=fromX<0?left:right;
+    frontEdge=ring.filter(q=>Math.abs(q.x-edgeX)<.001);
+   }else{
+    const edgeZ=fromZ<0?back:front;
+    frontEdge=ring.filter(q=>Math.abs(q.z-edgeZ)<.001);
+   }
+   // Choose the point on that facing edge nearest Nezuko along the edge.
+   frontEdge.sort((a,b)=>
     Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z)
    );
-   const firstCandidate=edgeCandidates[0];
+   const firstCandidate=frontEdge[0];
    if(!firstCandidate)return false;
    ud.singleCandidate={x:firstCandidate.x,z:firstCandidate.z};
    ud.singleCandidateObstacle=chosen.b;
