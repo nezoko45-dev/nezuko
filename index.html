@@ -19,15 +19,17 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
  const nezukoDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
  const nezukoDepthPixels=new Uint8Array(72*40*4),nezukoDepthColor=new THREE.Color();
  function scanNezukoCamera(actor,tx,tz){
-  if(!nezukoCamera||!boss)return {offset:0,clearance:55};
-  nezukoCamera.aspect=72/40;nezukoCamera.updateProjectionMatrix();nezukoCamera.updateMatrixWorld(true);
+  const perceptionCamera=actor.userData?.perceptionCamera||(actor===boss?nezukoCamera:null);
+  if(!perceptionCamera)return {offset:0,clearance:55};
+  perceptionCamera.aspect=72/40;perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
   const oldOverride=scene.overrideMaterial,oldAutoClear=renderer.autoClear,oldClear=renderer.getClearColor(new THREE.Color()).clone(),oldAlpha=renderer.getClearAlpha();
-  const model=boss.children.find(o=>o!==nezukoCamera);if(model)model.visible=false;
+  const hidden=[];
+  for(const child of actor.children){if(child!==perceptionCamera&&child.visible){child.visible=false;hidden.push(child)}}
   scene.overrideMaterial=nezukoDepthMaterial;renderer.autoClear=true;renderer.setClearColor(0xffffff,1);
-  renderer.setRenderTarget(nezukoDepthTarget);renderer.clear();renderer.render(scene,nezukoCamera);
+  renderer.setRenderTarget(nezukoDepthTarget);renderer.clear();renderer.render(scene,perceptionCamera);
   renderer.readRenderTargetPixels(nezukoDepthTarget,0,0,72,40,nezukoDepthPixels);
-  renderer.setRenderTarget(null);scene.overrideMaterial=oldOverride;renderer.autoClear=oldAutoClear;renderer.setClearColor(oldClear,oldAlpha);if(model)model.visible=true;
-  const near=nezukoCamera.near,far=nezukoCamera.far,sectorClearance=new Array(9).fill(55).map(()=>[]);
+  renderer.setRenderTarget(null);scene.overrideMaterial=oldOverride;renderer.autoClear=oldAutoClear;renderer.setClearColor(oldClear,oldAlpha);for(const child of hidden)child.visible=true;
+  const near=perceptionCamera.near,far=perceptionCamera.far,sectorClearance=new Array(9).fill(55).map(()=>[]);
   for(let y=10;y<31;y++)for(let x=0;x<72;x++){
    const i=(y*72+x)*4;
    const depth=nezukoDepthPixels[i]/255+nezukoDepthPixels[i+1]/65025+nezukoDepthPixels[i+2]/16581375+nezukoDepthPixels[i+3]/4228250625;
@@ -36,7 +38,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    if(Number.isFinite(distance)&&distance>.25)sectorClearance[Math.min(8,Math.floor(x/8))].push(distance);
   }
   const targetYaw=Math.atan2(tx-actor.position.x,tz-actor.position.z),relative=Math.atan2(Math.sin(targetYaw-actor.rotation.y),Math.cos(targetYaw-actor.rotation.y));
-  const halfFov=Math.atan(Math.tan(THREE.MathUtils.degToRad(nezukoCamera.fov*.5))*nezukoCamera.aspect);
+  const halfFov=Math.atan(Math.tan(THREE.MathUtils.degToRad(perceptionCamera.fov*.5))*perceptionCamera.aspect);
   let best={score:-Infinity,offset:THREE.MathUtils.clamp(relative,-halfFov,halfFov),clearance:0};
   for(let s=0;s<9;s++){
    const values=sectorClearance[s].sort((a,b)=>a-b);
@@ -101,6 +103,7 @@ function spawnSurvivors(count=4){
   const rig=makeHumanoid(outfits[i%outfits.length]),ally=rig.root;
   const spawn=findClearSpawn(player.position,12+i*2);
   ally.position.copy(spawn);ally.userData.rig=rig;ally.userData.attackCooldown=Math.random();
+  const perceptionCamera=new THREE.PerspectiveCamera(80,72/40,.1,55);perceptionCamera.name='SurvivorPerspectiveCamera';perceptionCamera.position.set(0,1.35,0);perceptionCamera.rotation.y=Math.PI;ally.add(perceptionCamera);ally.userData.perceptionCamera=perceptionCamera;ally.userData.cameraScanClock=-Math.random()*.14;
   ally.userData.roamUntil=0;ally.userData.roamPoint=null;ally.userData.attackAnim=0;
   scene.add(ally);survivors.push(ally);
  }
@@ -193,7 +196,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
 
  // Nezuko steers from the depth image produced by her own PerspectiveCamera.
  // The camera samples visible scene depth in screen-space sectors; no rays or candidate points are used.
- function moveNezukoByCamera(actor,tx,tz,speed,dt){
+ function moveActorByCamera(actor,tx,tz,speed,dt){
   const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
   if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz);}
   const perception=ud.cameraPerception||{offset:0,clearance:55};
@@ -395,7 +398,7 @@ let last=performance.now();function loop(now){requestAnimationFrame(loop);const 
   const dx=boss.position.x-ally.position.x,dz=boss.position.z-ally.position.z,d=Math.hypot(dx,dz);
   if(d>3.5){
    ally.userData.roamPoint=null;
-   ally.userData.moving=followNezukoCandidateSteering(ally,boss.position.x,boss.position.z,2.5,dt);
+   ally.userData.moving=moveActorByCamera(ally,boss.position.x,boss.position.z,2.5,dt);
   }else{
    ally.rotation.y=Math.atan2(dx,dz);
    if(ally.userData.attackCooldown<=0){
@@ -412,11 +415,11 @@ let last=performance.now();function loop(now){requestAnimationFrame(loop);const 
   }
   const roam=ally.userData.roamPoint;
   if(Math.hypot(roam.x-ally.position.x,roam.z-ally.position.z)>1)
-   ally.userData.moving=followNezukoCandidateSteering(ally,roam.x,roam.z,1.4,dt);
+   ally.userData.moving=moveActorByCamera(ally,roam.x,roam.z,1.4,dt);
  }
 }if(boss)for(const f of fireOrbit){f.angle+=dt*f.speed;f.mesh.position.set(Math.cos(f.angle)*f.radius,f.height+Math.sin(f.angle*2)*.25,Math.sin(f.angle)*f.radius);}if(attackTimer>0){attackTimer-=dt;if(attackTimer<=0&&currentState==='attack'){currentAction=null;currentState='idle';document.getElementById('message').textContent='FIGHT!'}}if(playerRespawnAt&&now/1000>=playerRespawnAt){playerRespawnAt=0;document.getElementById('message').textContent='FIGHT!'}invuln=Math.max(0,invuln-dt);const moveX=Number(!!(keys.d||keys.arrowright))-Number(!!(keys.a||keys.arrowleft)),moveZ=Number(!!(keys.s||keys.arrowdown))-Number(!!(keys.w||keys.arrowup));const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw),rightX=Math.cos(yaw),rightZ=-Math.sin(yaw);const playerMoveX=forwardX*(-moveZ)+rightX*moveX,playerMoveZ=forwardZ*(-moveZ)+rightZ*moveX;if(Math.abs(playerMoveX)+Math.abs(playerMoveZ)>.001){player.rotation.y=Math.atan2(playerMoveX,playerMoveZ)}player.position.x+=playerMoveX*dt*5;player.position.z+=playerMoveZ*dt*5;animateHumanoid(playerRig,Math.abs(moveX)+Math.abs(moveZ)>0,playerRig.attack||0,dt,now/1000);playerRig.attack=Math.max(0,(playerRig.attack||0)-dt*3);for(const ally of survivors){animateHumanoid(ally.userData.rig,!!ally.userData.moving,ally.userData.attackAnim||0,dt,now/1000);ally.userData.moving=false;}updateChunks(player.position);
  if(boss&&alive&&!gameOver){clawRakeClock+=dt;if(clawRakeClock>=14){clawRakeClock=0;clawRake(player);}}if(boss){const targets=[player,...survivors];for(const candidate of targets){const ux=candidate.userData||(candidate.userData={}),px=ux._targetPrevX,pz=ux._targetPrevZ;ux._targetMoving=Number.isFinite(px)&&Math.hypot(candidate.position.x-px,candidate.position.z-pz)>.025;ux._targetPrevX=candidate.position.x;ux._targetPrevZ=candidate.position.z;}if(!bossTarget||now/1000>=bossTargetLockUntil){const movingTargets=targets.filter(candidate=>candidate.userData?._targetMoving);const pool=movingTargets.length?movingTargets:targets;bossTarget=pool[Math.floor(Math.random()*pool.length)];bossRetargetAt=now/1000;bossTargetLockUntil=now/1000+11;}const targetPos=bossTarget.position,dx=targetPos.x-boss.position.x,dz=targetPos.z-boss.position.z,dist=Math.hypot(dx,dz);if(attackAt===0){attackAt=now/1000+0.8;}contactDamageClock+=dt;const contactDistance=boss.position.distanceTo(player.position);if(contactDistance<12&&contactDamageClock>=3){contactDamageClock=0;damagePlayer(45);burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0xff438d,45);document.getElementById('message').textContent='NEZUKO HIT YOU! -45 HP';setTimeout(()=>{if(!gameOver)document.getElementById('message').textContent='FIGHT!'},700)}fireTrailClock+=dt;if(fireTrailClock>.12){fireTrailClock=0;leaveFire(boss.position)}// Nezuko scans 68 perimeter candidates per nearby obstacle and steers toward the clearest reachable candidate.
-if(dist>3.1){const moving=moveNezukoByCamera(boss,targetPos.x,targetPos.z,5.2,dt);if(moving&&currentState!=='walk'&&clips.walk)play('walk');else if(!moving&&currentState==='walk'&&clips.idle)play('idle');attackTimer=0}
+if(dist>3.1){const moving=moveActorByCamera(boss,targetPos.x,targetPos.z,5.2,dt);if(moving&&currentState!=='walk'&&clips.walk)play('walk');else if(!moving&&currentState==='walk'&&clips.idle)play('idle');attackTimer=0}
 else if(dist<=3.1){brakeNezukoVelocity(boss,dt);boss.rotation.y=Math.atan2(dx,dz);if(now/1000>=attackAt){attackAt=now/1000+BOSS_ATTACK_INTERVAL;fireball(bossTarget)}}
 if(dist>8&&currentState==='attack'){if(currentAction){currentAction.stop();currentAction=null}currentState='idle';attackTimer=0}
 }if(boss&&!alive&&!respawnPending&&now/1000-deadAt>=45){respawnPending=true;alive=true;boss.visible=false;const spawnPoint=findClearSpawn(player.position,25);updateChunks(spawnPoint);boss.position.copy(findClearSpawn(player.position,25));bossHP=15000;document.getElementById('message').textContent='NEZUKO RETURNS';burst(boss.position.clone().add(new THREE.Vector3(0,1,0)),0xff6cae,80);boss.visible=true;play('respawn');setTimeout(()=>{if(alive)play('idle');respawnPending=false},2200)}
