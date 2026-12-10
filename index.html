@@ -54,8 +54,15 @@ function nezukoPointClear(x,z,r=.82){
  return true;
 }
 function nezukoSegmentClear(x1,z1,x2,z2,r=.82){
- const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(1,Math.ceil(d/.28));
- for(let q=1;q<=steps;q++){const t=q/steps;if(!nezukoPointClear(x1+(x2-x1)*t,z1+(z2-z1)*t,r))return false}
+ const dx=x2-x1,dz=z2-z1,d=Math.hypot(dx,dz),steps=Math.max(1,Math.ceil(d/.22));
+ // Actors can spawn or brush slightly inside their clearance radius. Ignore only
+ // the tiny starting overlap so they can move OUT; validate the rest of the path.
+ const escapeDistance=Math.min(.62,d*.45);
+ for(let q=1;q<=steps;q++){
+  const travelled=d*q/steps;if(travelled<escapeDistance)continue;
+  const t=q/steps;
+  if(!nezukoPointClear(x1+dx*t,z1+dz*t,r))return false;
+ }
  return true;
 }
 function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
@@ -104,10 +111,10 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
   if(!nezukoPointClear(x,z,r)||!nezukoSegmentClear(p.x,p.z,x,z,r))continue;
   const travel=Math.hypot(x-p.x,z-p.z),remain=Math.hypot(tx-x,tz-z);
   const progress=targetDist-remain;
-  if(progress<-.25)continue;
   const old=obj.userData.steeringVector||{x:(tx-p.x)/(targetDist||1),z:(tz-p.z)/(targetDist||1)};
   const continuity=(x-p.x)/Math.max(.001,travel)*old.x+(z-p.z)/Math.max(.001,travel)*old.z;
-  const score=remain+travel*.12+(1-continuity)*.65-progress*.08;
+  // Permit a small sideways/backward step when that's the only way around a wall.
+  const score=remain+travel*.12+(1-continuity)*.65-progress*.12;
   if(score<bestScore){bestScore=score;best={x,z,score}}
  }
  return best;
@@ -131,9 +138,15 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const desiredX=dx/dist*speed,desiredZ=dz/dist*speed,ax=desiredX-velocity.x,az=desiredZ-velocity.z;
  const change=Math.hypot(ax,az),maxChange=10.5*Math.max(0,dt),scale=change>maxChange&&change>0?maxChange/change:1;
  velocity.x+=ax*scale;velocity.z+=az*scale;
- const nx=p.x+velocity.x*dt,nz=p.z+velocity.z*dt;
- if(!nezukoSegmentClear(p.x,p.z,nx,nz,r)){
-  velocity.multiplyScalar(Math.exp(-8*Math.max(0,dt)));
+ let stepX=velocity.x*dt,stepZ=velocity.z*dt;
+ // If the full frame step clips a corner, shorten it instead of braking to a stop.
+ let nx=p.x+stepX,nz=p.z+stepZ,accepted=false;
+ for(let attempt=0;attempt<5;attempt++){
+  if(nezukoSegmentClear(p.x,p.z,nx,nz,r)){accepted=true;break}
+  stepX*=.5;stepZ*=.5;nx=p.x+stepX;nz=p.z+stepZ;
+ }
+ if(!accepted){
+  velocity.multiplyScalar(Math.exp(-3*Math.max(0,dt)));
   ud.steeringVector={x:velocity.x,z:velocity.z};moveDir.copy(velocity).setY(0);
   return velocity.lengthSq()>.0025;
  }
