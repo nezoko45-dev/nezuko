@@ -95,10 +95,6 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
     else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
    }else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
   }else{
-    // If no candidate ray is clear, keep the current vector aimed toward the target.
-    ud.singleCandidate=null;ud.singleCandidateObstacle=null;
-   }
-  }else{
    ud.singleCandidate=null;ud.singleCandidateObstacle=null;
    ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=null;
   }
