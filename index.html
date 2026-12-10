@@ -60,7 +60,7 @@ function nezukoSegmentClear(x1,z1,x2,z2,r=.82){
 }
 function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
  const p=obj.position,targetDist=Math.hypot(tx-p.x,tz-p.z);
- if(nezukoSegmentClear(p.x,p.z,tx,tz,r))return {x:tx,z:tz,score:targetDist};
+ const directPathClear=nezukoSegmentClear(p.x,p.z,tx,tz,r);
  let best=null,bestScore=Infinity;const visibleCandidates=[];
  // Generate 68 perimeter candidates around every nearby obstacle.
  for(const group of city.children)for(const obstacle of group.children){
@@ -90,6 +90,8 @@ function chooseNezukoObstacleCandidate(obj,tx,tz,r=.82){
   }
  }
  obj.userData.candidatePositions=visibleCandidates;
+ // Keep scanning and publishing candidate points even when the direct target path is clear.
+ if(directPathClear)return {x:tx,z:tz,score:targetDist};
  return best;
 }
 function brakeNezukoVelocity(obj,dt){
