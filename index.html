@@ -52,88 +52,75 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   if(frameDt<=0||speed<=0)return false;
   const dx=tx-p.x,dz=tz-p.z,d2=dx*dx+dz*dz,distance=Math.sqrt(d2);
   if(distance<.02)return false;
+  const segmentHitsBox=(x1,z1,x2,z2,b)=>{
+   const vx=x2-x1,vz=z2-z1;let lo=0,hi=1;
+   for(const [origin,delta,min,max] of [[x1,vx,b.min.x,b.max.x],[z1,vz,b.min.z,b.max.z]]){
+    if(Math.abs(delta)<1e-8){if(origin<min||origin>max)return false;continue}
+    let a=(min-origin)/delta,c=(max-origin)/delta;if(a>c){const t=a;a=c;c=t}
+    lo=Math.max(lo,a);hi=Math.min(hi,c);if(lo>hi)return false;
+   }
+   return hi>0.015&&lo<.985;
+  };
   let chosen=null,bestAlong=Infinity;
   for(const group of city.children)for(const obstacle of group.children){
    const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
    const cx=(b.min.x+b.max.x)*.5,cz=(b.min.z+b.max.z)*.5;
    const t=Math.max(0,Math.min(1,((cx-p.x)*dx+(cz-p.z)*dz)/(d2||1)));
-   const qx=p.x+dx*t,qz=p.z+dz*t;
-   const ex=(b.max.x-b.min.x)*.5+1.4,ez=(b.max.z-b.min.z)*.5+1.4;
-   const nx=Math.max(0,Math.abs(cx-qx)-ex),nz=Math.max(0,Math.abs(cz-qz)-ez);
-   const corridorGap=Math.hypot(nx,nz);
-   if(t>.025&&t<.98&&corridorGap<1.25&&t<bestAlong){bestAlong=t;chosen={b,cx,cz,ex,ez}}
+   const qx=p.x+dx*t,qz=p.z+dz*t,ex=(b.max.x-b.min.x)*.5+1.4,ez=(b.max.z-b.min.z)*.5+1.4;
+   const gap=Math.hypot(Math.max(0,Math.abs(cx-qx)-ex),Math.max(0,Math.abs(cz-qz)-ez));
+   if(t>.025&&t<.98&&gap<1.25&&t<bestAlong){bestAlong=t;chosen={b,cx,cz,ex,ez}}
   }
   let waypoint={x:tx,z:tz};
-  ud.candidatePositions=[];
+  ud.candidatePositions=[];ud.clearCandidatePositions=[];
   if(chosen){
-   // Build a rectangular perimeter, not an ellipse/circle.
-   const ring=[],segments=16;
-   const left=chosen.cx-chosen.ex,right=chosen.cx+chosen.ex;
-   const back=chosen.cz-chosen.ez,front=chosen.cz+chosen.ez;
-   for(let i=0;i<segments;i++){
-    const t=i/segments;
-    ring.push({x:left+(right-left)*t,z:back,index:ring.length});
-   }
-   for(let i=0;i<segments;i++){
-    const t=i/segments;
-    ring.push({x:right,z:back+(front-back)*t,index:ring.length});
-   }
-   for(let i=0;i<segments;i++){
-    const t=i/segments;
-    ring.push({x:right-(right-left)*t,z:front,index:ring.length});
-   }
-   for(let i=0;i<segments;i++){
-    const t=i/segments;
-    ring.push({x:left,z:front-(front-back)*t,index:ring.length});
-   }
+   const ring=[],n=17,left=chosen.cx-chosen.ex,right=chosen.cx+chosen.ex,back=chosen.cz-chosen.ez,front=chosen.cz+chosen.ez;
+   for(let i=0;i<n;i++){const t=i/(n-1);ring.push({x:left+(right-left)*t,z:back})}
+   for(let i=1;i<n;i++){const t=i/(n-1);ring.push({x:right,z:back+(front-back)*t})}
+   for(let i=1;i<n;i++){const t=i/(n-1);ring.push({x:right-(right-left)*t,z:front})}
+   for(let i=1;i<n-1;i++){const t=i/(n-1);ring.push({x:left,z:front-(front-back)*t})}
    ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
-   // Select candidates only from the rectangular edge facing Nezuko.
-   // The dominant offset from the obstacle center identifies its front-facing side.
-   const fromX=p.x-chosen.cx,fromZ=p.z-chosen.cz;
-   let frontEdge;
-   if(Math.abs(fromX)/chosen.ex>=Math.abs(fromZ)/chosen.ez){
-    const edgeX=fromX<0?left:right;
-    frontEdge=ring.filter(q=>Math.abs(q.x-edgeX)<.001);
+   // Cast candidate rays from Nezuko's current facing direction; retain only unobstructed rays.
+   const headingX=Math.sin(obj.rotation.y),headingZ=Math.cos(obj.rotation.y);
+   const candidates=ring.map(q=>{
+    const rx=q.x-p.x,rz=q.z-p.z,len=Math.hypot(rx,rz)||1;
+    const facing=(rx/len)*headingX+(rz/len)*headingZ;
+    return {...q,len,facing,targetDistance:Math.hypot(tx-q.x,tz-q.z)};
+   }).filter(q=>q.facing>-.15&&q.len>.65);
+   const clear=candidates.filter(q=>{
+    for(const group of city.children)for(const obstacle of group.children){
+     const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
+     if(segmentHitsBox(p.x,p.z,q.x,q.z,b))return false;
+    }
+    return true;
+   });
+   ud.clearCandidatePositions=clear.map(q=>({x:q.x,z:q.z}));
+   clear.sort((a,b)=>a.targetDistance-b.targetDistance);
+   const pick=clear[0];
+   if(pick){
+    ud.singleCandidate={x:pick.x,z:pick.z};ud.singleCandidateObstacle=chosen.b;
+    waypoint=ud.singleCandidate;
    }else{
-    const edgeZ=fromZ<0?back:front;
-    frontEdge=ring.filter(q=>Math.abs(q.z-edgeZ)<.001);
-   }
-   // Choose the point on that facing edge nearest Nezuko along the edge.
-   frontEdge.sort((a,b)=>
-    Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z)
-   );
-   const firstCandidate=frontEdge[0];
-   if(!firstCandidate)return false;
-   ud.singleCandidate={x:firstCandidate.x,z:firstCandidate.z};
-   ud.singleCandidateObstacle=chosen.b;
-   ud.singleCandidateReached=false;
-   const candidate=ud.singleCandidate;
-   if(candidate&&!ud.singleCandidateReached){
-    if(Math.hypot(candidate.x-p.x,candidate.z-p.z)<.7){
-     ud.singleCandidateReached=true;
-    }else waypoint=candidate;
-   }
-   if(ud.singleCandidateReached){
-    // Once the selected point is reached, continue straight toward the target.
-    // No collision/LOS validation and no candidate-by-candidate traversal.
-    waypoint={x:tx,z:tz};
+    // If no candidate ray is clear, keep the current vector aimed toward the target.
+    ud.singleCandidate=null;ud.singleCandidateObstacle=null;
    }
   }else{
-   ud.singleCandidate=null;ud.singleCandidateObstacle=null;ud.singleCandidateReached=false;
-
+   ud.singleCandidate=null;ud.singleCandidateObstacle=null;
    ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=null;
   }
   ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
+  // Smooth vector steering toward the endpoint of the selected clear candidate ray.
   const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);
   if(wd<.02)return false;
-  // Candidate ray: cast a straight guidance line from Nezuko to the
-  // currently selected candidate (or directly to the target when unobstructed).
-  const rayLength=Math.hypot(wx,wz)||1,rayX=wx/rayLength,rayZ=wz/rayLength;
-  ud.candidateRay={originX:p.x,originZ:p.z,directionX:rayX,directionZ:rayZ,length:rayLength,
-   endX:waypoint.x,endZ:waypoint.z};
+  const desiredX=wx/wd,desiredZ=wz/wd;
+  let v=ud.steeringVector;
+  if(!v||!Number.isFinite(v.x)||!Number.isFinite(v.z)||Math.hypot(v.x,v.z)<.001)v={x:desiredX,z:desiredZ};
+  const blend=1-Math.exp(-frameDt*4.5);
+  v.x+=(desiredX-v.x)*blend;v.z+=(desiredZ-v.z)*blend;
+  const vl=Math.hypot(v.x,v.z)||1;v.x/=vl;v.z/=vl;ud.steeringVector=v;
+  ud.candidateRay={originX:p.x,originZ:p.z,directionX:desiredX,directionZ:desiredZ,length:wd,endX:waypoint.x,endZ:waypoint.z};
   const step=Math.min(speed*frameDt,wd);
-  p.x+=rayX*step;p.z+=rayZ*step;
-  const yaw=Math.atan2(rayX,rayZ),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
+  p.x+=v.x*step;p.z+=v.z*step;
+  const yaw=Math.atan2(v.x,v.z),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
   obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
   return true;
  }
