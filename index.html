@@ -99,19 +99,18 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=null;
   }
   ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
-  // Smooth vector steering toward the endpoint of the selected clear candidate ray.
+  // Candidate-ray navigation: move directly along the ray to the selected perimeter candidate.
   const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);
-  if(wd<.02)return false;
-  const desiredX=wx/wd,desiredZ=wz/wd;
-  let v=ud.steeringVector;
-  if(!v||!Number.isFinite(v.x)||!Number.isFinite(v.z)||Math.hypot(v.x,v.z)<.001)v={x:desiredX,z:desiredZ};
-  const blend=1-Math.exp(-frameDt*4.5);
-  v.x+=(desiredX-v.x)*blend;v.z+=(desiredZ-v.z)*blend;
-  const vl=Math.hypot(v.x,v.z)||1;v.x/=vl;v.z/=vl;ud.steeringVector=v;
-  ud.candidateRay={originX:p.x,originZ:p.z,directionX:desiredX,directionZ:desiredZ,length:wd,endX:waypoint.x,endZ:waypoint.z};
+  if(wd<.02){
+   if(ud.singleCandidate){ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
+   return false;
+  }
+  const rayX=wx/wd,rayZ=wz/wd;
+  ud.steeringVector=null;
+  ud.candidateRay={originX:p.x,originZ:p.z,directionX:rayX,directionZ:rayZ,length:wd,endX:waypoint.x,endZ:waypoint.z};
   const step=Math.min(speed*frameDt,wd);
-  p.x+=v.x*step;p.z+=v.z*step;
-  const yaw=Math.atan2(v.x,v.z),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
+  p.x+=rayX*step;p.z+=rayZ*step;
+  const yaw=Math.atan2(rayX,rayZ),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
   obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
   return true;
  }
@@ -203,7 +202,21 @@ function updateCandidateGizmo(actor,key='boss'){
  const pick=actor?.userData?.selectedCandidate;
  selected.visible=!!pick;
  if(pick)selected.position.set(pick.x,.42,pick.z);
- // Draw only the target line-of-sight ray; candidate rays are removed.
+ // Draw the target LOS ray and the active candidate ray.
+ let candidateLine=group.userData.candidateLine;
+ if(!candidateLine){
+  candidateLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffbd55,transparent:true,opacity:1,depthTest:false}));
+  candidateLine.renderOrder=23;group.add(candidateLine);group.userData.candidateLine=candidateLine;
+ }
+ const activeRay=actor?.userData?.candidateRay;
+ if(activeRay){
+  candidateLine.geometry.dispose();
+  candidateLine.geometry=new THREE.BufferGeometry().setFromPoints([
+   new THREE.Vector3(activeRay.originX,.4,activeRay.originZ),
+   new THREE.Vector3(activeRay.endX,.4,activeRay.endZ)
+  ]);
+  candidateLine.visible=true;
+ }else candidateLine.visible=false;
  let losLine=group.userData.losLine;
  if(!losLine){
   losLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x55ddff,transparent:true,opacity:.9,depthTest:false}));
