@@ -137,6 +137,12 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
   return true;
  }
+ function brakeNezukoVelocity(actor,dt){
+  // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
+  const ud=actor.userData||(actor.userData={});
+  ud.candidateRay=null;
+  ud.steeringVector=null;
+ }
  function curvedSteer(actor,target,speed,dt){
  const dx=target.x-actor.position.x,dz=target.z-actor.position.z,dist=Math.hypot(dx,dz);
  if(dist<.01)return;
