@@ -220,6 +220,30 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
 
  // Nezuko steers from the depth image produced by her own PerspectiveCamera.
  // The camera samples visible scene depth in screen-space sectors; no rays or candidate points are used.
+ function cameraMoveClear(actor,x,z,radius=.42){
+  for(const group of city.children)for(const obstacle of group.children){
+   const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
+   if(x>=b.min.x-radius&&x<=b.max.x+radius&&z>=b.min.z-radius&&z<=b.max.z+radius)return false;
+  }
+  return true;
+ }
+ function cameraCollisionSlide(actor,dx,dz){
+  const p=actor.position,distance=Math.hypot(dx,dz),steps=Math.max(1,Math.ceil(distance/.18));
+  const clear=(mx,mz)=>{
+   for(let i=1;i<=steps;i++){
+    const t=i/steps;
+    if(!cameraMoveClear(actor,p.x+mx*t,p.z+mz*t))return false;
+   }
+   return true;
+  };
+  if(clear(dx,dz))return {x:dx,z:dz};
+  // Try both axis slides and keep the one that preserves the most requested travel.
+  const xClear=clear(dx,0),zClear=clear(0,dz);
+  if(xClear&&zClear)return Math.abs(dx)>=Math.abs(dz)?{x:dx,z:0}:{x:0,z:dz};
+  if(xClear)return {x:dx,z:0};
+  if(zClear)return {x:0,z:dz};
+  return {x:0,z:0};
+ }
  function moveActorByCamera(actor,tx,tz,speed,dt){
   const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
   if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz,ud.cameraAvoidOffset);ud.cameraAvoidOffset=null;}
@@ -270,8 +294,15 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    return false;
   }
   ud.cameraBlockedMs=0;
-  actor.position.x+=Math.sin(actor.rotation.y)*step;actor.position.z+=Math.cos(actor.rotation.y)*step;
-  return true;
+  // Physical collision validation and axis sliding are independent of the
+  // camera/object blockage timer: collision contacts never add time to it.
+  const wantedX=Math.sin(actor.rotation.y)*step,wantedZ=Math.cos(actor.rotation.y)*step;
+  const safeMove=cameraCollisionSlide(actor,wantedX,wantedZ);
+  if(Math.hypot(safeMove.x,safeMove.z)>.0005){
+   actor.position.x+=safeMove.x;actor.position.z+=safeMove.z;
+   return true;
+  }
+  return false;
  }
  function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
