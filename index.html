@@ -18,7 +18,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
  const nezukoDepthTarget=new THREE.WebGLRenderTarget(72,40,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,format:THREE.RGBAFormat,type:THREE.UnsignedByteType,depthBuffer:true});
  const nezukoDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
  const nezukoDepthPixels=new Uint8Array(72*40*4),nezukoDepthColor=new THREE.Color();
- function scanNezukoCamera(actor,tx,tz){
+ function scanNezukoCamera(actor,tx,tz,avoidOffset=null){
   const perceptionCamera=actor.userData?.perceptionCamera||(actor===boss?nezukoCamera:null);
   if(!perceptionCamera)return {offset:0,clearance:55};
   perceptionCamera.aspect=72/40;perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
@@ -44,6 +44,8 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    const values=sectorClearance[s].sort((a,b)=>a-b);
    const clearance=values.length?values[Math.floor((values.length-1)*.2)]:55;
    const u=((s+.5)/9)*2-1,offset=Math.atan(u*Math.tan(halfFov));
+   // After a blockage, exclude the section that just failed and choose another camera lane.
+   if(Number.isFinite(avoidOffset)&&Math.abs(Math.atan2(Math.sin(offset-avoidOffset),Math.cos(offset-avoidOffset)))<Math.max(.035,halfFov*2/9*.72))continue;
    const targetBias=Math.cos(offset-THREE.MathUtils.clamp(relative,-halfFov,halfFov));
    const score=clearance-Math.abs(offset)*1.8+targetBias*2.5;
    if(score>best.score)best={score,offset,clearance};
@@ -216,7 +218,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  // The camera samples visible scene depth in screen-space sectors; no rays or candidate points are used.
  function moveActorByCamera(actor,tx,tz,speed,dt){
   const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
-  if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz);}
+  if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz,ud.cameraAvoidOffset);ud.cameraAvoidOffset=null;}
   const perception=ud.cameraPerception||{offset:0,clearance:55,visibleObjects:[]};
   // Every visible obstacle owns an independent screen-size timer (2–500 ms).
   const visible=perception.visibleObjects||[],visibleSet=new Set(visible.map(item=>item.object));
@@ -250,10 +252,22 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const delta=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
   actor.rotation.y+=THREE.MathUtils.clamp(delta,-2.8*dt,2.8*dt);
   ud.cameraClearance=perception.clearance;ud.candidateRay=null;ud.selectedCandidate=null;ud.candidatePositions=[];ud.candidateRayCandidates=[];
-  if(perception.clearance<1.8)return false;
-  const step=Math.min(speed*dt,Math.max(0,perception.clearance-1.2));
+  const blocked=perception.clearance<1.8;
+  const step=blocked?0:Math.min(speed*dt,Math.max(0,perception.clearance-1.2));
+  if(blocked||step<=.001){
+   ud.cameraBlockedMs=(ud.cameraBlockedMs||0)+dt*1000;
+   if(ud.cameraBlockedMs>2){
+    // Release the failed object's lock and force a fresh scan that excludes the failed section.
+    const failed=ud.objectSteeringLock,failedState=failed&&timers.get(failed.object);
+    if(failedState){failedState.releasedUntilExit=true;failedState.visibleMs=0;}
+    ud.objectSteeringLock=null;ud.cameraAvoidOffset=steeringOffset;
+    ud.cameraPerception=null;ud.cameraScanClock=0;ud.cameraBlockedMs=0;
+   }
+   return false;
+  }
+  ud.cameraBlockedMs=0;
   actor.position.x+=Math.sin(actor.rotation.y)*step;actor.position.z+=Math.cos(actor.rotation.y)*step;
-  return step>.001;
+  return true;
  }
  function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
