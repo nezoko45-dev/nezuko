@@ -262,36 +262,32 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const visible=perception.visibleObjects||[],visibleSet=new Set(visible.map(item=>item.object));
   const timers=ud.objectSteeringTimers||(ud.objectSteeringTimers=new Map());
   for(const [object,state] of timers){
-   if(!visibleSet.has(object)){timers.delete(object);if(ud.objectSteeringLock?.object===object)ud.objectSteeringLock=null;}
-   else state.visibleMs+=dt*1000;
+   if(!visibleSet.has(object)){
+    timers.delete(object);
+    // Release the snapshot only after its projected screen-space area disappears.
+    if(ud.objectSteeringLock?.object===object)ud.objectSteeringLock=null;
+   }else state.visibleMs+=dt*1000;
   }
   for(const item of visible){
    let state=timers.get(item.object);
-   if(!state){state={visibleMs:0,holdMs:2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1)),releasedUntilExit:false};timers.set(item.object,state);}
+   if(!state){state={visibleMs:0,holdMs:2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1))};timers.set(item.object,state);}
    state.holdMs=2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1));
   }
   let objectLock=ud.objectSteeringLock;
-  if(objectLock){
-   const state=timers.get(objectLock.object);
-   if(!state||state.releasedUntilExit||state.visibleMs>=state.holdMs){
-    if(state){state.releasedUntilExit=true;state.visibleMs=0;}
-    ud.objectSteeringLock=null;objectLock=null;ud.cameraScanClock=0;
-   }
+  if(objectLock&&!visibleSet.has(objectLock.object)){
+   ud.objectSteeringLock=null;objectLock=null;ud.cameraScanClock=0;
   }
   if(!objectLock){
-   const next=visible.find(item=>{const state=timers.get(item.object);return state&&!state.releasedUntilExit;});
+   const next=visible[0];
    if(next){
-    ud.objectSteeringLock={object:next.object,avoidOffset:next.avoidOffset};
+    // Snapshot the full chosen heading at first detection; do not recalculate it each frame.
+    ud.objectSteeringLock={object:next.object,lockedYaw:actor.rotation.y+perception.offset+next.avoidOffset};
     objectLock=ud.objectSteeringLock;
    }
   }
-  // Visibility time ramps the avoidance turn in smoothly, then releases it
-  // when this object's individual 2–500 ms visibility timer expires.
-  const lockedState=objectLock&&timers.get(objectLock.object);
-  const visibilityProgress=lockedState?THREE.MathUtils.clamp(lockedState.visibleMs/Math.max(2,lockedState.holdMs),0,1):0;
-  const steeringOffset=objectLock?perception.offset+objectLock.avoidOffset*visibilityProgress:perception.offset;
-  const desiredYaw=actor.rotation.y+steeringOffset;
-  const delta=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
+  const desiredYaw=objectLock?objectLock.lockedYaw:actor.rotation.y+perception.offset;
+  const steeringOffset=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
+  const delta=steeringOffset;
   actor.rotation.y+=THREE.MathUtils.clamp(delta,-2.8*dt,2.8*dt);
   ud.cameraClearance=perception.clearance;ud.candidateRay=null;ud.selectedCandidate=null;ud.candidatePositions=[];ud.candidateRayCandidates=[];
   const blocked=perception.clearance<1.8;
