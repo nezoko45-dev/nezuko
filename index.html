@@ -48,6 +48,24 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    const score=clearance-Math.abs(offset)*1.8+targetBias*2.5;
    if(score>best.score)best={score,offset,clearance};
   }
+  // Project each navigable object into this actor's actual camera view.
+  const viewFrustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(perceptionCamera.projectionMatrix,perceptionCamera.matrixWorldInverse));
+  const visibleObjects=[];
+  for(const group of city.children)for(const object of group.children){
+   const box=object.userData.navBox;
+   if(!box||box.max.y<=.1||!viewFrustum.intersectsBox(box))continue;
+   const corners=[];
+   for(let ix=0;ix<2;ix++)for(let iy=0;iy<2;iy++)for(let iz=0;iz<2;iz++){
+    const point=new THREE.Vector3(ix?box.max.x:box.min.x,iy?box.max.y:box.min.y,iz?box.max.z:box.min.z).project(perceptionCamera);
+    corners.push(point);
+   }
+   const minX=Math.max(-1,Math.min(...corners.map(q=>q.x))),maxX=Math.min(1,Math.max(...corners.map(q=>q.x)));
+   const minY=Math.max(-1,Math.min(...corners.map(q=>q.y))),maxY=Math.min(1,Math.max(...corners.map(q=>q.y)));
+   const area=Math.max(0,maxX-minX)*Math.max(0,maxY-minY)*.25;
+   if(area>0)visibleObjects.push({object,area});
+  }
+  visibleObjects.sort((a,b)=>b.area-a.area);
+  best.visibleObjects=visibleObjects;
   return best;
  }
 
@@ -199,8 +217,36 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  function moveActorByCamera(actor,tx,tz,speed,dt){
   const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
   if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz);}
-  const perception=ud.cameraPerception||{offset:0,clearance:55};
-  const desiredYaw=actor.rotation.y+perception.offset;
+  const perception=ud.cameraPerception||{offset:0,clearance:55,visibleObjects:[]};
+  // Every visible obstacle owns an independent screen-size timer (2–500 ms).
+  const visible=perception.visibleObjects||[],visibleSet=new Set(visible.map(item=>item.object));
+  const timers=ud.objectSteeringTimers||(ud.objectSteeringTimers=new Map());
+  for(const [object,state] of timers){
+   if(!visibleSet.has(object)){timers.delete(object);if(ud.objectSteeringLock?.object===object)ud.objectSteeringLock=null;}
+   else state.visibleMs+=dt*1000;
+  }
+  for(const item of visible){
+   let state=timers.get(item.object);
+   if(!state){state={visibleMs:0,holdMs:2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1)),releasedUntilExit:false};timers.set(item.object,state);}
+   state.holdMs=2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1));
+  }
+  let objectLock=ud.objectSteeringLock;
+  if(objectLock){
+   const state=timers.get(objectLock.object);
+   if(!state||state.releasedUntilExit||state.visibleMs>=state.holdMs){
+    if(state){state.releasedUntilExit=true;state.visibleMs=0;}
+    ud.objectSteeringLock=null;objectLock=null;ud.cameraScanClock=0;
+   }
+  }
+  if(!objectLock){
+   const next=visible.find(item=>{const state=timers.get(item.object);return state&&!state.releasedUntilExit;});
+   if(next){
+    ud.objectSteeringLock={object:next.object,offset:perception.offset};
+    objectLock=ud.objectSteeringLock;
+   }
+  }
+  const steeringOffset=objectLock?objectLock.offset:perception.offset;
+  const desiredYaw=actor.rotation.y+steeringOffset;
   const delta=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
   actor.rotation.y+=THREE.MathUtils.clamp(delta,-2.8*dt,2.8*dt);
   ud.cameraClearance=perception.clearance;ud.candidateRay=null;ud.selectedCandidate=null;ud.candidatePositions=[];ud.candidateRayCandidates=[];
