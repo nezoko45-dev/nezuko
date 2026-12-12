@@ -310,10 +310,23 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);
  const recovery=ud.nezukoCollisionBypassRecovery;
  if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0};}ud.navigationMode='stuck-recovery-backup';return true;}
+ const insideObjectBounds=city.children.some(group=>group.children.some(obstacle=>{
+  const b=obstacle.userData.navBox;
+  return b&&b.max.y>.1&&p.x>=b.min.x-.42&&p.x<=b.max.x+.42&&p.z>=b.min.z-.42&&p.z<=b.max.z+.42;
+ }));
  const stuck=ud.nezukoStuckSample||(ud.nezukoStuckSample={x:p.x,z:p.z,time:0});
- if(Math.hypot(p.x-stuck.x,p.z-stuck.z)>.08){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}else stuck.time+=fd;
- stuck.x=p.x;stuck.z=p.z;
- if(stuck.time>=.5){const heading=Number.isFinite(actor.rotation.y)?actor.rotation.y:0;ud.nezukoCollisionBypassRecovery={dirX:-Math.sin(heading),dirZ:-Math.cos(heading),remaining:1.35};ud.nezukoFovDirectionLock=null;ud.nezukoFovSteeringHold=null;ud.screenLaneLock=null;ud.navigationMode='stuck-recovery-backup';return true;}
+ if(!insideObjectBounds){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}
+ else{
+  if(Math.hypot(p.x-stuck.x,p.z-stuck.z)>.08){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}
+  else stuck.time+=fd;
+  stuck.x=p.x;stuck.z=p.z;
+  if(stuck.time>=.5){
+   const heading=Number.isFinite(actor.rotation.y)?actor.rotation.y:0;
+   ud.nezukoCollisionBypassRecovery={dirX:-Math.sin(heading),dirZ:-Math.cos(heading),remaining:1.35};
+   ud.nezukoFovDirectionLock=null;ud.nezukoFovSteeringHold=null;ud.screenLaneLock=null;
+   ud.navigationMode='stuck-recovery-backup';return true;
+  }
+ }
  if(distance<.15){ud.screenLaneLock=null;ud.navigationMode='target-reached';return false}
  // Project actual object bounds through the actor's perspective camera. Their
  // screen rectangles naturally shrink with distance and expand as they approach.
