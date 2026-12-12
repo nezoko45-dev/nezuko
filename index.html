@@ -411,7 +411,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  ud.steeringVector={x:moveX/moveLength,z:moveZ/moveLength};
  p.x+=moveX;p.z+=moveZ;
  ud.nezukoFovDirectionLock=null;
- if(visibleObstacle)ud.nezukoFovSteeringHold.heading=Math.atan2(moveX,moveZ);
+ if(visibleObstacle&&ud.nezukoFovSteeringHold?.object===visibleObstacle.object)ud.nezukoFovSteeringHold.heading=Math.atan2(moveX,moveZ);
  const yaw=Math.atan2(moveX,moveZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  const sharpTurn=THREE.MathUtils.clamp(Math.abs(delta)/Math.PI,0,1);
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
