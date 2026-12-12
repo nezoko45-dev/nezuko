@@ -38,9 +38,11 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    const local=perceptionCamera.worldToLocal(center.clone());
    if(local.z<-.05)nearestFront=Math.min(nearestFront,center.distanceTo(actor.position));
   }
+  // A nearby object alone does not widen FOV: the direct target corridor must be blocked.
+  const pathBlocked=!!nezukoRaycastEdgeWaypoint(actor,tx,tz,.42);
   const proximity=THREE.MathUtils.clamp((55-nearestFront)/53,0,1),eased=proximity*proximity*(3-2*proximity);
-  const desiredHorizontalFov=30+149.5*eased,previousHorizontalFov=actor.userData.screenHorizontalFov??30;
-  const horizontalFov=previousHorizontalFov+(desiredHorizontalFov-previousHorizontalFov)*.14;
+  const desiredHorizontalFov=pathBlocked?30+149.5*eased:30,previousHorizontalFov=actor.userData.screenHorizontalFov??30;
+  const horizontalFov=pathBlocked?previousHorizontalFov+(desiredHorizontalFov-previousHorizontalFov)*.22:30;
   actor.userData.screenHorizontalFov=horizontalFov;
   perceptionCamera.fov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontalFov*.5))/perceptionCamera.aspect)*180/Math.PI;
   perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
