@@ -322,14 +322,16 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const stuck=ud.nezukoStuckSample||(ud.nezukoStuckSample={x:p.x,z:p.z,time:0});
  if(!insideObjectBounds){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}
  else{
-  if(Math.hypot(p.x-stuck.x,p.z-stuck.z)>.08){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}
-  else stuck.time+=fd;
-  stuck.x=p.x;stuck.z=p.z;
+  stuck.time+=fd;
   if(stuck.time>=.5){
-   const heading=Number.isFinite(actor.rotation.y)?actor.rotation.y:0;
-   ud.nezukoCollisionBypassRecovery={dirX:-Math.sin(heading),dirZ:-Math.cos(heading),remaining:1.35};
-   ud.nezukoFovDirectionLock=null;ud.nezukoFovSteeringHold=null;ud.screenLaneLock=null;
-   ud.navigationMode='stuck-recovery-backup';return true;
+   const progress=Math.hypot(p.x-stuck.x,p.z-stuck.z);
+   if(progress<.08){
+    const heading=Number.isFinite(actor.rotation.y)?actor.rotation.y:0;
+    ud.nezukoCollisionBypassRecovery={dirX:-Math.sin(heading),dirZ:-Math.cos(heading),remaining:1.35};
+    ud.nezukoFovDirectionLock=null;ud.nezukoFovSteeringHold=null;ud.screenLaneLock=null;
+    ud.navigationMode='stuck-recovery-backup';return true;
+   }
+   stuck.x=p.x;stuck.z=p.z;stuck.time=0;
   }
  }
  if(distance<.15){ud.screenLaneLock=null;ud.navigationMode='target-reached';return false}
