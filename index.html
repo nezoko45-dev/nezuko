@@ -61,7 +61,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    const box=object.userData.navBox;
    if(!box||box.max.y<=.1||!viewFrustum.intersectsBox(box))continue;
    const objectX=(box.min.x+box.max.x)*.5,objectZ=(box.min.z+box.max.z)*.5;
-   if(Math.hypot(objectX-actor.position.x,objectZ-actor.position.z)>9)continue;
+   if(Math.hypot(objectX-actor.position.x,objectZ-actor.position.z)>.9)continue;
    const corners=[];
    for(let ix=0;ix<2;ix++)for(let iy=0;iy<2;iy++)for(let iz=0;iz<2;iz++){
     const point=new THREE.Vector3(ix?box.max.x:box.min.x,iy?box.max.y:box.min.y,iz?box.max.z:box.min.z).project(perceptionCamera);
@@ -260,32 +260,25 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
   if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz,ud.cameraAvoidOffset);ud.cameraAvoidOffset=null;}
   const perception=ud.cameraPerception||{offset:0,clearance:55,visibleObjects:[]};
-  // Every visible obstacle owns an independent size-based 2–8 second timer.
-  const visible=perception.visibleObjects||[],visibleSet=new Set(visible.map(item=>item.object));
-  const timers=ud.objectSteeringTimers||(ud.objectSteeringTimers=new Map());
-  for(const [object,state] of timers){
-   if(!visibleSet.has(object)&&elapsed>=state.releaseAt){
-    timers.delete(object);
-    if(ud.objectSteeringLock?.object===object)ud.objectSteeringLock=null;
-   }else if(visibleSet.has(object)){state.visibleMs+=dt*1000;state.releaseAt=elapsed+state.durationMs/1000;}
-  }
+  // Live screen-position tangent steering: no per-object timers or direction locks.
+  const visible=perception.visibleObjects||[];
+  const targetX=tx-actor.position.x,targetZ=tz-actor.position.z,targetLen=Math.hypot(targetX,targetZ)||1;
+  let steerX=targetX/targetLen*.72,steerZ=targetZ/targetLen*.72,totalWeight=0;
   for(const item of visible){
-   let state=timers.get(item.object);
-   const durationMs=2+THREE.MathUtils.clamp(item.area||0,0,1)*498;
-   if(!state){state={visibleMs:0,durationMs,releaseAt:elapsed+durationMs/1000};timers.set(item.object,state);}
-   state.durationMs=durationMs;state.releaseAt=elapsed+durationMs/1000;
+   const ox=item.object.position.x-actor.position.x,oz=item.object.position.z-actor.position.z;
+   const d=Math.hypot(ox,oz);if(d<.001||d>.9)continue;
+   const nx=ox/d,nz=oz/d;
+   const tangentA={x:nz,z:-nx},tangentB={x:-nz,z:nx};
+   const rightX=Math.cos(actor.rotation.y),rightZ=-Math.sin(actor.rotation.y);
+   const scoreA=tangentA.x*rightX+tangentA.z*rightZ,scoreB=tangentB.x*rightX+tangentB.z*rightZ;
+   const side=item.centerX>=0?-1:1;
+   const tangent=scoreA*side>=scoreB*side?tangentA:tangentB;
+   const weight=(.25+(item.area||0)*1.5)/(d*d+.15);
+   steerX+=tangent.x*weight;steerZ+=tangent.z*weight;totalWeight+=weight;
   }
-  let objectLock=ud.objectSteeringLock;
-  if(objectLock){const state=timers.get(objectLock.object);if(!state||elapsed>=state.releaseAt){ud.objectSteeringLock=null;objectLock=null;ud.cameraScanClock=0;}}
-  if(!objectLock){
-   const next=visible[0];
-   if(next){
-    // Snapshot the full chosen heading at first detection; do not recalculate it each frame.
-    ud.objectSteeringLock={object:next.object,lockedYaw:actor.rotation.y+perception.offset+next.avoidOffset};
-    objectLock=ud.objectSteeringLock;
-   }
-  }
-  const desiredYaw=objectLock?objectLock.lockedYaw:actor.rotation.y+perception.offset;
+  const steerLen=Math.hypot(steerX,steerZ)||1;
+  const desiredYaw=Math.atan2(steerX/steerLen,steerZ/steerLen);
+  const _legacyDesiredYaw=actor.rotation.y+perception.offset;
   const steeringOffset=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
   const delta=steeringOffset;
   actor.rotation.y+=THREE.MathUtils.clamp(delta,-2.8*dt,2.8*dt);
