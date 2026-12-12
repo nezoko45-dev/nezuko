@@ -283,15 +283,13 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const delta=steeringOffset;
   actor.rotation.y+=THREE.MathUtils.clamp(delta,-2.8*dt,2.8*dt);
   ud.cameraClearance=perception.clearance;ud.candidateRay=null;ud.selectedCandidate=null;ud.candidatePositions=[];ud.candidateRayCandidates=[];
-  const blocked=perception.clearance<1.8;
-  const step=blocked?0:Math.min(speed*dt,Math.max(0,perception.clearance-1.2));
+  const blocked=perception.clearance<.9;
+  const step=blocked?0:Math.min(speed*dt,Math.max(0,perception.clearance-.15));
   if(blocked||step<=.001){
    ud.cameraBlockedMs=(ud.cameraBlockedMs||0)+dt*1000;
    if(ud.cameraBlockedMs>2){
     // Release the failed object's lock and force a fresh scan that excludes the failed section.
-    const failed=ud.objectSteeringLock,failedState=failed&&timers.get(failed.object);
-    if(failedState){failedState.releasedUntilExit=true;failedState.visibleMs=0;}
-    ud.objectSteeringLock=null;ud.cameraAvoidOffset=steeringOffset;
+    ud.cameraAvoidOffset=steeringOffset;
     ud.cameraPerception=null;ud.cameraScanClock=0;ud.cameraBlockedMs=0;
    }
    return false;
@@ -312,7 +310,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    if(progress<.12){
     ud.cameraAvoidOffset=steeringOffset;
     ud.cameraPerception=null;ud.cameraScanClock=0;
-    ud.objectSteeringLock=null;ud.objectLockStuckMs=0;
+    ud.objectLockStuckMs=0;
     ud.navigationMode='stuck-camera-clear-section';
    }
    stuckSample.x=actor.position.x;stuckSample.z=actor.position.z;stuckSample.at=elapsed;
@@ -327,7 +325,6 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   // Physical stalls and sideways-only slides use their own timer; they never affect cameraBlockedMs.
   ud.objectLockStuckMs=(ud.objectLockStuckMs||0)+dt*1000;
   if(ud.objectLockStuckMs>2){
-   ud.objectSteeringLock=null;
    ud.cameraAvoidOffset=steeringOffset;
    ud.cameraPerception=null;ud.cameraScanClock=0;
    ud.objectLockStuckMs=0;
