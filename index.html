@@ -313,6 +313,17 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   // forward progress separately so a survivor cannot keep a bad lock alive
   // merely by scraping along the obstacle.
   const forwardProgress=safeMove.x*(wantedX/(step||1))+safeMove.z*(wantedZ/(step||1));
+  const stuckSample=ud.cameraStuckSample||(ud.cameraStuckSample={x:actor.position.x,z:actor.position.z,at:elapsed});
+  if(elapsed-stuckSample.at>=.65){
+   const progress=Math.hypot(actor.position.x-stuckSample.x,actor.position.z-stuckSample.z);
+   if(progress<.12){
+    ud.cameraAvoidOffset=steeringOffset;
+    ud.cameraPerception=null;ud.cameraScanClock=0;
+    ud.objectSteeringLock=null;ud.objectLockStuckMs=0;
+    ud.navigationMode='stuck-camera-clear-section';
+   }
+   stuckSample.x=actor.position.x;stuckSample.z=actor.position.z;stuckSample.at=elapsed;
+  }
   if(safeDistance>.0005){
    actor.position.x+=safeMove.x;actor.position.z+=safeMove.z;
   }
