@@ -323,11 +323,12 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  if(visibleObstacle){
   const navBox=visibleObstacle.object.userData.navBox;
   const obstacleX=(navBox.min.x+navBox.max.x)*.5,obstacleZ=(navBox.min.z+navBox.max.z)*.5;
+  const obstacleDistance=Math.hypot(obstacleX-p.x,obstacleZ-p.z);
   const ox=p.x-obstacleX,oz=p.z-obstacleZ,ol=Math.hypot(ox,oz)||1;
   const awayX=ox/ol,awayZ=oz/ol,rightX=Math.cos(actor.rotation.y),rightZ=-Math.sin(actor.rotation.y);
   let tangentX=-awayZ,tangentZ=awayX;
   if(tangentX*rightX*preferredSide+tangentZ*rightZ*preferredSide<0){tangentX=-tangentX;tangentZ=-tangentZ;}
-  const urgency=THREE.MathUtils.clamp((18-visibleObstacle.distance)/16,0,1);
+  const urgency=THREE.MathUtils.clamp((18-obstacleDistance)/16,0,1);
   const strength=urgency*(.65+area*3.2)*fov/30;
   const sx=dx/(distance||1)+tangentX*.9*strength+awayX*.12*strength;
   const sz=dz/(distance||1)+tangentZ*.9*strength+awayZ*.12*strength;
