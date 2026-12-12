@@ -322,7 +322,10 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(info){lock.area=info.area;lock.offset=info.avoidOffset;}
  }
  const targetYaw=Math.atan2(dx,dz);
- const laneOffset=lock?lock.offset:scan.offset;
+ const wideTurn=THREE.MathUtils.clamp(((actor.userData.screenHorizontalFov??30)-100)/65,0,1),sharpTurn=wideTurn*wideTurn*(3-2*wideTurn);
+ const rawLaneOffset=lock?lock.offset:scan.offset;
+ const normalArc=.18,sharpArc=1.12;
+ const laneOffset=rawLaneOffset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(rawLaneOffset));
  let heading=targetYaw+laneOffset;
  const step=Math.min(speed*fd,distance,1.05);
  let moveX=Math.sin(heading)*step,moveZ=Math.cos(heading)*step;
@@ -337,7 +340,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
  p.x+=moved.x;p.z+=moved.z;
  const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
- actor.rotation.y+=THREE.MathUtils.clamp(delta,-3.4*fd,3.4*fd);
+ actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
  ud.navigationMode=lock?'perspective-opposite-lane':'perspective-screen-pursuit';
  ud.screenLaneOffset=lock?.offset||0;
  return Math.hypot(moved.x,moved.z)>.0005;
