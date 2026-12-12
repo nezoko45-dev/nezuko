@@ -262,21 +262,18 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const visible=perception.visibleObjects||[],visibleSet=new Set(visible.map(item=>item.object));
   const timers=ud.objectSteeringTimers||(ud.objectSteeringTimers=new Map());
   for(const [object,state] of timers){
-   if(!visibleSet.has(object)){
+   if(!visibleSet.has(object)&&elapsed>=state.releaseAt){
     timers.delete(object);
-    // Release the snapshot only after its projected screen-space area disappears.
     if(ud.objectSteeringLock?.object===object)ud.objectSteeringLock=null;
-   }else state.visibleMs+=dt*1000;
+   }else if(visibleSet.has(object)){state.visibleMs+=dt*1000;state.releaseAt=elapsed+state.durationMs/1000;}
   }
   for(const item of visible){
    let state=timers.get(item.object);
-   if(!state){state={visibleMs:0,holdMs:2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1))};timers.set(item.object,state);}
-   state.holdMs=2+498*Math.sqrt(THREE.MathUtils.clamp(item.area,0,1));
+   if(!state){if(!Number.isFinite(item.object.cameraSteeringDurationMs))item.object.cameraSteeringDurationMs=2000+Math.random()*6000;state={visibleMs:0,durationMs:item.object.cameraSteeringDurationMs,releaseAt:elapsed+item.object.cameraSteeringDurationMs/1000};timers.set(item.object,state);}
+   state.releaseAt=elapsed+state.durationMs/1000;
   }
   let objectLock=ud.objectSteeringLock;
-  if(objectLock&&!visibleSet.has(objectLock.object)){
-   ud.objectSteeringLock=null;objectLock=null;ud.cameraScanClock=0;
-  }
+  if(objectLock){const state=timers.get(objectLock.object);if(!state||elapsed>=state.releaseAt){ud.objectSteeringLock=null;objectLock=null;ud.cameraScanClock=0;}}
   if(!objectLock){
    const next=visible[0];
    if(next){
