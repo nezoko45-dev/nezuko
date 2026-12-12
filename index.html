@@ -61,7 +61,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    const box=object.userData.navBox;
    if(!box||box.max.y<=.1||!viewFrustum.intersectsBox(box))continue;
    const objectX=(box.min.x+box.max.x)*.5,objectZ=(box.min.z+box.max.z)*.5;
-   if(Math.hypot(objectX-actor.position.x,objectZ-actor.position.z)>5)continue;
+   if(Math.hypot(objectX-actor.position.x,objectZ-actor.position.z)>45)continue;
    const corners=[];
    for(let ix=0;ix<2;ix++)for(let iy=0;iy<2;iy++)for(let iz=0;iz<2;iz++){
     const point=new THREE.Vector3(ix?box.max.x:box.min.x,iy?box.max.y:box.min.y,iz?box.max.z:box.min.z).project(perceptionCamera);
@@ -79,7 +79,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
     const rightRoom=rightClearance.length?rightClearance[Math.floor((rightClearance.length-1)*.5)]:55;
     let side=centerX>=0?-1:1;
     if(Math.abs(leftRoom-rightRoom)>.35)side=leftRoom>rightRoom?-1:1;
-    visibleObjects.push({object,area,avoidOffset:side*Math.max(.12,halfFov*.42)});
+    visibleObjects.push({object,area,centerX,left:minX,right:maxX,top:minY,bottom:maxY,avoidOffset:side*Math.min(halfFov*.82,halfFov*(.12+area*1.35))});
    }
   }
   visibleObjects.sort((a,b)=>b.area-a.area);
@@ -282,18 +282,44 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  return best;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt){
- const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));if(fd<=0||speed<=0)return false;
- const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);if(distance<.15){ud.raycastWaypoint=null;ud.raycastVisited=[];return false}
- const movedGoal=Math.hypot(tx-(ud.raycastTarget?.x??tx),tz-(ud.raycastTarget?.z??tz));
- if(movedGoal>1.2){ud.raycastTarget={x:tx,z:tz};ud.raycastWaypoint=null;ud.raycastVisited=[]}
- let waypoint=ud.raycastWaypoint;
- if(!waypoint||Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.25){const edge=nezukoRaycastEdgeWaypoint(actor,tx,tz,.42);waypoint=edge||{x:tx,z:tz};ud.raycastWaypoint=edge||null}
- const wx=waypoint.x-p.x,wz=waypoint.z-p.z,len=Math.hypot(wx,wz)||1,step=Math.min(speed*fd,len,1.05);
- let moveX=wx/len*step,moveZ=wz/len*step;
- const clear=(x,z)=>{const n=Math.max(1,Math.ceil(Math.hypot(x,z)/.12));for(let i=1;i<=n;i++)if(!cameraMoveClear(actor,p.x+x*i/n,p.z+z*i/n,.42))return false;return true};
- if(!clear(moveX,moveZ)){const edge=nezukoRaycastEdgeWaypoint(actor,tx,tz,.42);if(!edge){ud.navigationMode='raycast-no-edge';return false}ud.raycastWaypoint=edge;const ex=edge.x-p.x,ez=edge.z-p.z,el=Math.hypot(ex,ez)||1,es=Math.min(speed*fd,el,1.05);moveX=ex/el*es;moveZ=ez/el*es;if(!clear(moveX,moveZ)){ud.navigationMode='raycast-edge-blocked';return false}}
- p.x+=moveX;p.z+=moveZ;const yaw=Math.atan2(moveX,moveZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));actor.rotation.y+=THREE.MathUtils.clamp(delta,-3.4*fd,3.4*fd);
- ud.raycastTarget={x:tx,z:tz};ud.navigationMode=ud.raycastWaypoint?'progressive-raycast-edge':'raycast-direct-pursuit';return Math.hypot(moveX,moveZ)>.0005;
+ const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));
+ if(fd<=0||speed<=0)return false;
+ const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);
+ if(distance<.15){ud.screenLaneLock=null;ud.navigationMode='target-reached';return false}
+ // Project actual object bounds through the actor's perspective camera. Their
+ // screen rectangles naturally shrink with distance and expand as they approach.
+ const scan=scanNezukoCamera(actor,tx,tz);
+ const visible=scan.visibleObjects||[];
+ let lock=ud.screenLaneLock;
+ if(lock&&!visible.some(v=>v.object===lock.object))lock=null;
+ if(!lock&&visible.length){
+  const info=visible.slice().sort((a,b)=>b.area-a.area)[0];
+  const side=info.centerX>=0?-1:1;
+  lock=ud.screenLaneLock={object:info.object,side,area:info.area,offset:info.avoidOffset};
+ }else if(lock){
+  const info=visible.find(v=>v.object===lock.object);
+  if(info){lock.area=info.area;lock.offset=info.avoidOffset;}
+ }
+ const targetYaw=Math.atan2(dx,dz);
+ const laneOffset=lock?lock.offset:scan.offset;
+ let heading=targetYaw+laneOffset;
+ const step=Math.min(speed*fd,distance,1.05);
+ let moveX=Math.sin(heading)*step,moveZ=Math.cos(heading)*step;
+ let moved=cameraCollisionSlide(actor,moveX,moveZ);
+ if(Math.hypot(moved.x,moved.z)<.0001&&lock){
+  // If the preferred opposite lane is physically closed, try the other lane
+  // once, then keep that choice stable while the object remains on screen.
+  const alternate=targetYaw-lock.offset;
+  moved=cameraCollisionSlide(actor,Math.sin(alternate)*step,Math.cos(alternate)*step);
+  if(Math.hypot(moved.x,moved.z)>.0001)lock.offset=-lock.offset;
+ }
+ if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
+ p.x+=moved.x;p.z+=moved.z;
+ const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
+ actor.rotation.y+=THREE.MathUtils.clamp(delta,-3.4*fd,3.4*fd);
+ ud.navigationMode=lock?'perspective-opposite-lane':'perspective-screen-pursuit';
+ ud.screenLaneOffset=lock?.offset||0;
+ return Math.hypot(moved.x,moved.z)>.0005;
 }
 function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
