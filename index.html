@@ -256,82 +256,46 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   if(zClear)return {x:0,z:dz};
   return {x:0,z:0};
  }
- function moveActorByCamera(actor,tx,tz,speed,dt){
-  const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
-  if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz,ud.cameraAvoidOffset);ud.cameraAvoidOffset=null;}
-  const perception=ud.cameraPerception||{offset:0,clearance:55,visibleObjects:[]};
-  // Player-like screen dodge: steer into the opposite screen lane.
-  const visible=perception.visibleObjects||[];
-  const targetX=tx-actor.position.x,targetZ=tz-actor.position.z,targetLen=Math.hypot(targetX,targetZ)||1;
-  const desiredX=targetX/targetLen,desiredZ=targetZ/targetLen;
-  const dominant=visible.filter(item=>item.object&&Math.hypot(item.object.position.x-actor.position.x,item.object.position.z-actor.position.z)<=5).sort((a,b)=>Math.hypot(a.object.position.x-actor.position.x,a.object.position.z-actor.position.z)-Math.hypot(b.object.position.x-actor.position.x,b.object.position.z-actor.position.z))[0]||null;
-  let areaSnapshot=ud.screenAreaSnapshot||null,lockedX=desiredX,lockedZ=desiredZ;
-  if(areaSnapshot&&elapsed>=areaSnapshot.expiresAt){ud.screenAreaSnapshot=null;areaSnapshot=null;}
-  if(areaSnapshot){lockedX=areaSnapshot.x;lockedZ=areaSnapshot.z;}
-  else if(dominant){
-   const side=(dominant.centerX??0)<=0?1:-1,rightX=Math.cos(actor.rotation.y),rightZ=-Math.sin(actor.rotation.y);
-   const area=THREE.MathUtils.clamp(dominant.area||0,0,1),blend=.2+area*.22;
-   let x=desiredX*(1-blend)+rightX*side*blend,z=desiredZ*(1-blend)+rightZ*side*blend;
-   const len=Math.hypot(x,z)||1;lockedX=x/len;lockedZ=z/len;
-   areaSnapshot=ud.screenAreaSnapshot={object:dominant.object,x:lockedX,z:lockedZ,startedAt:elapsed,expiresAt:elapsed+2+area*6};
+ function nezukoRaycastEdgeWaypoint(actor,tx,tz,radius=.42){
+ const p=actor.position,dx=tx-p.x,dz=tz-p.z,len=Math.hypot(dx,dz);if(len<.001)return null;
+ let blocker=null,first=Infinity;
+ for(const group of city.children)for(const object of group.children){
+  const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;
+  const minX=b.min.x-radius,maxX=b.max.x+radius,minZ=b.min.z-radius,maxZ=b.max.z+radius;let lo=0,hi=1;
+  for(const [o,d,mn,mx] of [[p.x,dx,minX,maxX],[p.z,dz,minZ,maxZ]]){
+   if(Math.abs(d)<1e-9){if(o<mn||o>mx){lo=Infinity;break}}
+   else{let a=(mn-o)/d,c=(mx-o)/d;if(a>c)[a,c]=[c,a];lo=Math.max(lo,a);hi=Math.min(hi,c);if(hi<lo)break}
   }
-  const steerLen=Math.hypot(lockedX,lockedZ)||1;
-  const desiredYaw=Math.atan2(lockedX,lockedZ);
-  const _legacyDesiredYaw=actor.rotation.y+perception.offset;
-  const steeringOffset=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
-  const delta=steeringOffset;
-  actor.rotation.y+=THREE.MathUtils.clamp(delta,-2.8*dt,2.8*dt);
-  ud.cameraClearance=perception.clearance;ud.candidateRay=null;ud.selectedCandidate=null;ud.candidatePositions=[];ud.candidateRayCandidates=[];
-  const blocked=perception.clearance<.9;
-  const step=blocked?0:Math.min(speed*dt,Math.max(0,perception.clearance-.15));
-  if(blocked||step<=.001){
-   ud.cameraBlockedMs=(ud.cameraBlockedMs||0)+dt*1000;
-   if(ud.cameraBlockedMs>2){
-    // Release the failed object's lock and force a fresh scan that excludes the failed section.
-    ud.cameraAvoidOffset=steeringOffset;
-    ud.cameraPerception=null;ud.cameraScanClock=0;ud.cameraBlockedMs=0;
-   }
-   return false;
-  }
-  ud.cameraBlockedMs=0;
-  // Physical collision validation and axis sliding are independent of the
-  // camera/object blockage timer: collision contacts never add time to it.
-  const wantedX=lockedX*step,wantedZ=lockedZ*step;
-  const safeMove=cameraCollisionSlide(actor,wantedX,wantedZ);
-  const safeDistance=Math.hypot(safeMove.x,safeMove.z);
-  if(safeDistance<=.0005&&areaSnapshot){ud.screenAreaSnapshot=null;ud.cameraPerception=null;ud.cameraScanClock=0;}
-  // A sideways wall-slide is not progress in the locked heading. Measure
-  // forward progress separately so a survivor cannot keep a bad lock alive
-  // merely by scraping along the obstacle.
-  const forwardProgress=safeMove.x*(wantedX/(step||1))+safeMove.z*(wantedZ/(step||1));
-  const stuckSample=ud.cameraStuckSample||(ud.cameraStuckSample={x:actor.position.x,z:actor.position.z,at:elapsed});
-  if(elapsed-stuckSample.at>=.65){
-   const progress=Math.hypot(actor.position.x-stuckSample.x,actor.position.z-stuckSample.z);
-   if(progress<.12){
-    ud.cameraAvoidOffset=steeringOffset;
-    ud.cameraPerception=null;ud.cameraScanClock=0;
-    ud.objectLockStuckMs=0;
-    ud.navigationMode='stuck-camera-clear-section';
-   }
-   stuckSample.x=actor.position.x;stuckSample.z=actor.position.z;stuckSample.at=elapsed;
-  }
-  if(safeDistance>.0005){
-   actor.position.x+=safeMove.x;actor.position.z+=safeMove.z;
-  }
-  if(safeDistance>.0005&&forwardProgress>Math.max(.0005,step*.12)){
-   ud.objectLockStuckMs=0;
-   return true;
-  }
-  // Physical stalls and sideways-only slides use their own timer; they never affect cameraBlockedMs.
-  ud.objectLockStuckMs=(ud.objectLockStuckMs||0)+dt*1000;
-  if(ud.objectLockStuckMs>2){
-   ud.cameraAvoidOffset=steeringOffset;
-   ud.cameraPerception=null;ud.cameraScanClock=0;
-   ud.objectLockStuckMs=0;
-  }
-  return safeDistance>.0005;
+  if(lo<=hi&&hi>=0&&lo<first){first=Math.max(0,lo);blocker={minX,maxX,minZ,maxZ}}
  }
- function brakeNezukoVelocity(actor,dt){
+ if(!blocker)return null;
+ const x0=blocker.minX-.16,x1=blocker.maxX+.16,z0=blocker.minZ-.16,z1=blocker.maxZ+.16,perimeter=2*(x1-x0+z1-z0),count=Math.max(20,Math.ceil(perimeter/.28)),candidates=[];
+ const clearSegment=(ax,az,bx,bz)=>{const n=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/.12));for(let i=1;i<=n;i++){const t=i/n;if(!cameraMoveClear(actor,ax+(bx-ax)*t,az+(bz-az)*t,radius))return false}return true};
+ for(let i=0;i<count;i++){let q=i/count*perimeter,x,z;if(q<2*(x1-x0)){x=x0+q/2;z=z0}else if((q-=2*(x1-x0))<2*(z1-z0)){x=x1;z=z0+q/2}else if((q-=2*(z1-z0))<2*(x1-x0)){x=x1-q/2;z=z1}else{q-=2*(x1-x0);x=x0;z=z1-q/2}
+  if(!cameraMoveClear(actor,x,z,radius)||!clearSegment(p.x,p.z,x,z))continue;
+  const travel=Math.hypot(x-p.x,z-p.z),remain=Math.hypot(tx-x,tz-z),progress=((x-p.x)*dx+(z-p.z)*dz)/(len||1);
+  if(actor.userData?.raycastVisited?.some(v=>Math.hypot(v.x-x,v.z-z)<.5))continue;
+  candidates.push({x,z,score:travel+remain-progress*.12});
+ }
+ candidates.sort((a,b)=>a.score-b.score);const best=candidates[0]||null;
+ if(best){const ud=actor.userData||(actor.userData={});ud.raycastVisited||(ud.raycastVisited=[]);ud.raycastVisited.push({x:best.x,z:best.z});if(ud.raycastVisited.length>8)ud.raycastVisited.shift()}
+ return best;
+}
+function moveActorByCamera(actor,tx,tz,speed,dt){
+ const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));if(fd<=0||speed<=0)return false;
+ const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);if(distance<.15){ud.raycastWaypoint=null;ud.raycastVisited=[];return false}
+ const movedGoal=Math.hypot(tx-(ud.raycastTarget?.x??tx),tz-(ud.raycastTarget?.z??tz));
+ if(movedGoal>1.2){ud.raycastTarget={x:tx,z:tz};ud.raycastWaypoint=null;ud.raycastVisited=[]}
+ let waypoint=ud.raycastWaypoint;
+ if(!waypoint||Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.25){const edge=nezukoRaycastEdgeWaypoint(actor,tx,tz,.42);waypoint=edge||{x:tx,z:tz};ud.raycastWaypoint=edge||null}
+ const wx=waypoint.x-p.x,wz=waypoint.z-p.z,len=Math.hypot(wx,wz)||1,step=Math.min(speed*fd,len,1.05);
+ let moveX=wx/len*step,moveZ=wz/len*step;
+ const clear=(x,z)=>{const n=Math.max(1,Math.ceil(Math.hypot(x,z)/.12));for(let i=1;i<=n;i++)if(!cameraMoveClear(actor,p.x+x*i/n,p.z+z*i/n,.42))return false;return true};
+ if(!clear(moveX,moveZ)){const edge=nezukoRaycastEdgeWaypoint(actor,tx,tz,.42);if(!edge){ud.navigationMode='raycast-no-edge';return false}ud.raycastWaypoint=edge;const ex=edge.x-p.x,ez=edge.z-p.z,el=Math.hypot(ex,ez)||1,es=Math.min(speed*fd,el,1.05);moveX=ex/el*es;moveZ=ez/el*es;if(!clear(moveX,moveZ)){ud.navigationMode='raycast-edge-blocked';return false}}
+ p.x+=moveX;p.z+=moveZ;const yaw=Math.atan2(moveX,moveZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));actor.rotation.y+=THREE.MathUtils.clamp(delta,-3.4*fd,3.4*fd);
+ ud.raycastTarget={x:tx,z:tz};ud.navigationMode=ud.raycastWaypoint?'progressive-raycast-edge':'raycast-direct-pursuit';return Math.hypot(moveX,moveZ)>.0005;
+}
+function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
   const ud=actor.userData||(actor.userData={});
   ud.candidateRay=null;
