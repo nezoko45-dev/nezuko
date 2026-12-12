@@ -277,7 +277,15 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    steerX+=tangent.x*weight;steerZ+=tangent.z*weight;totalWeight+=weight;
   }
   const steerLen=Math.hypot(steerX,steerZ)||1;
-  const desiredYaw=Math.atan2(steerX/steerLen,steerZ/steerLen);
+  // Save the actual screen-derived heading for the dominant visible object.
+  let areaSnapshot=ud.screenAreaSnapshot||null;
+  const dominant=visible.filter(item=>item.object&&Math.hypot(item.object.position.x-actor.position.x,item.object.position.z-actor.position.z)<=5).sort((a,b)=>(b.area||0)-(a.area||0))[0]||null;
+  let lockedX=steerX/steerLen,lockedZ=steerZ/steerLen;
+  if(dominant){
+   if(areaSnapshot?.object===dominant.object&&elapsed<areaSnapshot.expiresAt){lockedX=areaSnapshot.x;lockedZ=areaSnapshot.z;}
+   else{const area=THREE.MathUtils.clamp(dominant.area||0,0,1);areaSnapshot=ud.screenAreaSnapshot={object:dominant.object,x:lockedX,z:lockedZ,startedAt:elapsed,expiresAt:elapsed+2+area*6};}
+  }else{ud.screenAreaSnapshot=null;areaSnapshot=null}
+  const desiredYaw=Math.atan2(lockedX,lockedZ);
   const _legacyDesiredYaw=actor.rotation.y+perception.offset;
   const steeringOffset=Math.atan2(Math.sin(desiredYaw-actor.rotation.y),Math.cos(desiredYaw-actor.rotation.y));
   const delta=steeringOffset;
@@ -297,9 +305,10 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   ud.cameraBlockedMs=0;
   // Physical collision validation and axis sliding are independent of the
   // camera/object blockage timer: collision contacts never add time to it.
-  const wantedX=Math.sin(actor.rotation.y)*step,wantedZ=Math.cos(actor.rotation.y)*step;
+  const wantedX=lockedX*step,wantedZ=lockedZ*step;
   const safeMove=cameraCollisionSlide(actor,wantedX,wantedZ);
   const safeDistance=Math.hypot(safeMove.x,safeMove.z);
+  if(safeDistance<=.0005&&areaSnapshot){ud.screenAreaSnapshot=null;ud.cameraPerception=null;ud.cameraScanClock=0;}
   // A sideways wall-slide is not progress in the locked heading. Measure
   // forward progress separately so a survivor cannot keep a bad lock alive
   // merely by scraping along the obstacle.
