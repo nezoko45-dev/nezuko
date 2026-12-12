@@ -375,10 +375,26 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(score>bestScore){bestScore=score;moved=candidate;chosenOffset=candidateOffset;}
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
- p.x+=moved.x;p.z+=moved.z;
- if(fovEpisodeActive&&!ud.nezukoFovDirectionLock){const l=Math.hypot(moved.x,moved.z)||1;ud.nezukoFovDirectionLock={x:moved.x/l,z:moved.z/l};}
- if(visibleObstacle)ud.nezukoFovSteeringHold.heading=Math.atan2(moved.x,moved.z);
- const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
+ // Smooth the selected screen/orbit vector across frames, then validate the
+ // blended displacement against the same camera collision slide.
+ let moveX=moved.x,moveZ=moved.z;
+ const movedLength=Math.hypot(moveX,moveZ)||1;
+ const previousVector=ud.navigationVector;
+ if(previousVector&&Number.isFinite(previousVector.x)&&Number.isFinite(previousVector.z)&&!(fovEpisodeActive&&ud.nezukoFovDirectionLock)){
+  const blend=1-Math.exp(-fd*4.2);
+  let vx=previousVector.x+(moveX/movedLength-previousVector.x)*blend,vz=previousVector.z+(moveZ/movedLength-previousVector.z)*blend;
+  const length=Math.hypot(vx,vz)||1;vx/=length;vz/=length;
+  const smoothed=cameraCollisionSlide(actor,vx*movedLength,vz*movedLength);
+  const sl=Math.hypot(smoothed.x,smoothed.z)||1;
+  if(Math.hypot(smoothed.x,smoothed.z)>.0001&&(smoothed.x/sl)*vx+(smoothed.z/sl)*vz>=.82){moved=smoothed;moveX=smoothed.x;moveZ=smoothed.z;}
+ }
+ const moveLength=Math.hypot(moveX,moveZ)||1;
+ ud.navigationVector={x:moveX/moveLength,z:moveZ/moveLength};
+ ud.steeringVector={x:moveX/moveLength,z:moveZ/moveLength};
+ p.x+=moveX;p.z+=moveZ;
+ if(fovEpisodeActive&&!ud.nezukoFovDirectionLock){ud.nezukoFovDirectionLock={x:moveX/moveLength,z:moveZ/moveLength};}
+ if(visibleObstacle)ud.nezukoFovSteeringHold.heading=Math.atan2(moveX,moveZ);
+ const yaw=Math.atan2(moveX,moveZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
  ud.navigationMode=visibleObstacle?'perspective-visible-obstacle-avoidance':'perspective-screen-pursuit';
  ud.screenLaneOffset=visibleObstacle?chosenOffset:0;
