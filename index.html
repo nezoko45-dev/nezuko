@@ -340,8 +340,16 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  // Use only obstacles visible in this frame. Their screen position and
  // projected area directly determine the current opposite-side steering arc.
  const visibleObstacle=visible.slice().sort((a,b)=>a.distance-b.distance)[0]||null;
- const preferredSide=visibleObstacle?(visibleObstacle.centerX>=0?-1:1):0;
  const targetYaw=Math.atan2(dx,dz);
+ const sortedIntervals=visible.map(o=>({min:o.left,max:o.right})).sort((a,b)=>a.min-b.min),mergedIntervals=[];
+ for(const interval of sortedIntervals){const last=mergedIntervals[mergedIntervals.length-1];if(last&&interval.min<=last.max+.025)last.max=Math.max(last.max,interval.max);else mergedIntervals.push({...interval});}
+ const screenGaps=[];let gapCursor=-1;
+ for(const interval of mergedIntervals){if(interval.min-gapCursor>.06)screenGaps.push({min:gapCursor,max:interval.min});gapCursor=Math.max(gapCursor,interval.max);}
+ if(1-gapCursor>.06)screenGaps.push({min:gapCursor,max:1});
+ const targetScreen=Math.tan(Math.atan2(Math.sin(targetYaw-actor.rotation.y),Math.cos(targetYaw-actor.rotation.y)))/Math.tan(THREE.MathUtils.degToRad((actor.userData.screenHorizontalFov??80)*.5));
+ const selectedGap=screenGaps.slice().sort((a,b)=>Math.abs(THREE.MathUtils.clamp(targetScreen,a.min+.035,a.max-.035)-targetScreen)-Math.abs(THREE.MathUtils.clamp(targetScreen,b.min+.035,b.max-.035)-targetScreen))[0]||null;
+ const gapScreenX=selectedGap?THREE.MathUtils.clamp(targetScreen,selectedGap.min+.035,selectedGap.max-.035):THREE.MathUtils.clamp(targetScreen,-.95,.95);
+ const preferredSide=visibleObstacle?(gapScreenX>=0?1:-1):0;
  const fov=actor.userData.screenHorizontalFov??30;
  const fovEpisodeActive=fov>30.5;
  // Keep steering responsive during the widening FOV episode; continuity comes
@@ -350,6 +358,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
  const step=Math.min(speed*fd,distance,1.05);
  let steeringYaw=targetYaw;
+ if(visibleObstacle&&selectedGap){const half=THREE.MathUtils.degToRad((actor.userData.screenHorizontalFov??80)*.5);steeringYaw=actor.rotation.y+Math.atan(gapScreenX*Math.tan(half));}
  const held=ud.nezukoFovSteeringHold;
  let obstacleDistance=Infinity,lockDirection=false;
  if(visibleObstacle){
@@ -372,8 +381,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  }
  if(visibleObstacle&&lockDirection)ud.nezukoFovSteeringHold={object:visibleObstacle.object,heading:steeringYaw};
  else ud.nezukoFovSteeringHold=null;
- const arc=visibleObstacle?THREE.MathUtils.degToRad(Math.max(0,fov-30)*.5):0;
- const turnOffsets=visibleObstacle?Array.from({length:25},(_,i)=>(i-12)*(arc/12)):[0];
+ const arc=0;
+ const turnOffsets=[0];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=0;
  // Evaluate the complete camera steering arc each frame so its usable
  // steering range grows smoothly as horizontal FOV rises above 30 degrees.
