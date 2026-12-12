@@ -271,7 +271,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }
   for(const item of visible){
    let state=timers.get(item.object);
-   const durationMs=2000+THREE.MathUtils.clamp(item.area||0,0,1)*6000;
+   const durationMs=2+THREE.MathUtils.clamp(item.area||0,0,1)*498;
    if(!state){state={visibleMs:0,durationMs,releaseAt:elapsed+durationMs/1000};timers.set(item.object,state);}
    state.durationMs=durationMs;state.releaseAt=elapsed+durationMs/1000;
   }
