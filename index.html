@@ -308,12 +308,19 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   // camera/object blockage timer: collision contacts never add time to it.
   const wantedX=Math.sin(actor.rotation.y)*step,wantedZ=Math.cos(actor.rotation.y)*step;
   const safeMove=cameraCollisionSlide(actor,wantedX,wantedZ);
-  if(Math.hypot(safeMove.x,safeMove.z)>.0005){
-   ud.objectLockStuckMs=0;
+  const safeDistance=Math.hypot(safeMove.x,safeMove.z);
+  // A sideways wall-slide is not progress in the locked heading. Measure
+  // forward progress separately so a survivor cannot keep a bad lock alive
+  // merely by scraping along the obstacle.
+  const forwardProgress=safeMove.x*(wantedX/(step||1))+safeMove.z*(wantedZ/(step||1));
+  if(safeDistance>.0005){
    actor.position.x+=safeMove.x;actor.position.z+=safeMove.z;
+  }
+  if(safeDistance>.0005&&forwardProgress>Math.max(.0005,step*.12)){
+   ud.objectLockStuckMs=0;
    return true;
   }
-  // Physical collision stalls use their own timer; they never affect cameraBlockedMs.
+  // Physical stalls and sideways-only slides use their own timer; they never affect cameraBlockedMs.
   ud.objectLockStuckMs=(ud.objectLockStuckMs||0)+dt*1000;
   if(ud.objectLockStuckMs>2){
    ud.objectSteeringLock=null;
@@ -321,7 +328,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    ud.cameraPerception=null;ud.cameraScanClock=0;
    ud.objectLockStuckMs=0;
   }
-  return false;
+  return safeDistance>.0005;
  }
  function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
