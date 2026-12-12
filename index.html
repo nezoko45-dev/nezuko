@@ -22,7 +22,26 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
   const perceptionCamera=actor.userData?.perceptionCamera||(actor===boss?nezukoCamera:null);
   if(!perceptionCamera)return {offset:0,clearance:55};
   actor.updateMatrixWorld(true);
-  perceptionCamera.aspect=72/40;perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
+  perceptionCamera.aspect=72/40;perceptionCamera.near=.12;perceptionCamera.far=55;
+  // Use the same adaptive horizontal-FOV curve as the other games.
+  // The depth camera narrows to 30 degrees at distance and opens toward
+  // 179.5 degrees as the nearest object in front approaches.
+  perceptionCamera.position.set(actor.position.x,actor.position.y+1.25,actor.position.z);
+  perceptionCamera.rotation.set(0,actor.rotation.y+Math.PI,0);
+  perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
+  let nearestFront=55;
+  for(const group of city.children)for(const object of group.children){
+   const box=object.userData.navBox;if(!box||box.max.y<=.1)continue;
+   const center=new THREE.Vector3((box.min.x+box.max.x)*.5,(box.min.y+box.max.y)*.5,(box.min.z+box.max.z)*.5);
+   const local=perceptionCamera.worldToLocal(center.clone());
+   if(local.z<-.05)nearestFront=Math.min(nearestFront,center.distanceTo(actor.position));
+  }
+  const proximity=THREE.MathUtils.clamp((55-nearestFront)/53,0,1),eased=proximity*proximity*(3-2*proximity);
+  const desiredHorizontalFov=30+149.5*eased,previousHorizontalFov=actor.userData.screenHorizontalFov??30;
+  const horizontalFov=previousHorizontalFov+(desiredHorizontalFov-previousHorizontalFov)*.14;
+  actor.userData.screenHorizontalFov=horizontalFov;
+  perceptionCamera.fov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontalFov*.5))/perceptionCamera.aspect)*180/Math.PI;
+  perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
   const oldOverride=scene.overrideMaterial,oldAutoClear=renderer.autoClear,oldClear=renderer.getClearColor(new THREE.Color()).clone(),oldAlpha=renderer.getClearAlpha();
   const hidden=[];
   for(const child of actor.children){if(child!==perceptionCamera&&child.visible){child.visible=false;hidden.push(child)}}
