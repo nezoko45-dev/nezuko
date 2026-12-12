@@ -258,7 +258,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const ud=actor.userData||(actor.userData={});ud.cameraScanClock=(ud.cameraScanClock||0)-dt;
   if(ud.cameraScanClock<=0){ud.cameraScanClock=.14;ud.cameraPerception=scanNezukoCamera(actor,tx,tz,ud.cameraAvoidOffset);ud.cameraAvoidOffset=null;}
   const perception=ud.cameraPerception||{offset:0,clearance:55,visibleObjects:[]};
-  // Every visible obstacle owns an independent screen-size timer (2–500 ms).
+  // Every visible obstacle owns an independent size-based 2–8 second timer.
   const visible=perception.visibleObjects||[],visibleSet=new Set(visible.map(item=>item.object));
   const timers=ud.objectSteeringTimers||(ud.objectSteeringTimers=new Map());
   for(const [object,state] of timers){
@@ -269,7 +269,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }
   for(const item of visible){
    let state=timers.get(item.object);
-   if(!state){if(!Number.isFinite(item.object.cameraSteeringDurationMs))item.object.cameraSteeringDurationMs=2000+Math.random()*6000;state={visibleMs:0,durationMs:item.object.cameraSteeringDurationMs,releaseAt:elapsed+item.object.cameraSteeringDurationMs/1000};timers.set(item.object,state);}
+   if(!state){if(!Number.isFinite(item.object.cameraSteeringDurationMs)){const b=item.object.userData?.navBox||item.object.navBox;const span=b?.min&&b?.max?Math.max(b.max.x-b.min.x,b.max.z-b.min.z):0;item.object.cameraSteeringDurationMs=span<=1.25?2000:span>=5?8000:2000+(span-1.25)/3.75*6000;}state={visibleMs:0,durationMs:item.object.cameraSteeringDurationMs,releaseAt:elapsed+item.object.cameraSteeringDurationMs/1000};timers.set(item.object,state);}
    state.releaseAt=elapsed+state.durationMs/1000;
   }
   let objectLock=ud.objectSteeringLock;
