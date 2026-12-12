@@ -365,7 +365,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   const navBox=visibleObstacle.object.userData.navBox;
   const obstacleX=(navBox.min.x+navBox.max.x)*.5,obstacleZ=(navBox.min.z+navBox.max.z)*.5;
   obstacleDistance=Math.hypot(obstacleX-p.x,obstacleZ-p.z);
-  lockDirection=obstacleDistance<=9;
+  lockDirection=false;
   if(lockDirection&&held?.object===visibleObstacle.object)steeringYaw=held.heading;
   else if(!lockDirection)ud.nezukoFovSteeringHold=null;
   const ox=p.x-obstacleX,oz=p.z-obstacleZ,ol=Math.hypot(ox,oz)||1;
@@ -377,7 +377,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   // obstacle repulsion; it does not circle or orbit the obstacle.
   const sx=dx/(distance||1)+sideX*.9*strength+awayX*.35*strength;
   const sz=dz/(distance||1)+sideZ*.9*strength+awayZ*.35*strength;
-  if(!(lockDirection&&held?.object===visibleObstacle.object))steeringYaw=Math.atan2(sx,sz);
+  // Keep the selected open screen gap as the steering heading; obstacle repulsion does not override it.
  }
  if(visibleObstacle&&lockDirection)ud.nezukoFovSteeringHold={object:visibleObstacle.object,heading:steeringYaw};
  else ud.nezukoFovSteeringHold=null;
