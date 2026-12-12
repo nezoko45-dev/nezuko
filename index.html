@@ -316,17 +316,30 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const visibleObstacle=visible.slice().sort((a,b)=>a.distance-b.distance)[0]||null;
  const preferredSide=visibleObstacle?(visibleObstacle.centerX>=0?-1:1):0;
  const targetYaw=Math.atan2(dx,dz);
- const wideTurn=THREE.MathUtils.clamp(((actor.userData.screenHorizontalFov??30)-100)/65,0,1),sharpTurn=wideTurn*wideTurn*(3-2*wideTurn);
- const normalArc=.18,sharpArc=1.12;
+ const fov=actor.userData.screenHorizontalFov??30;
  const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
- const laneOffset=visibleObstacle?preferredSide*(normalArc+sharpTurn*(sharpArc-normalArc))*(.55+area*.7):scan.offset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(scan.offset));
  const step=Math.min(speed*fd,distance,1.05);
- const turnOffsets=visibleObstacle?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.42,-preferredSide*.72,-preferredSide*1.05,-preferredSide*1.32,0]:[0];
- let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=laneOffset;
+ let steeringYaw=targetYaw;
+ if(visibleObstacle){
+  const navBox=visibleObstacle.object.userData.navBox;
+  const obstacleX=(navBox.min.x+navBox.max.x)*.5,obstacleZ=(navBox.min.z+navBox.max.z)*.5;
+  const ox=p.x-obstacleX,oz=p.z-obstacleZ,ol=Math.hypot(ox,oz)||1;
+  const awayX=ox/ol,awayZ=oz/ol,rightX=Math.cos(actor.rotation.y),rightZ=-Math.sin(actor.rotation.y);
+  let tangentX=-awayZ,tangentZ=awayX;
+  if(tangentX*rightX*preferredSide+tangentZ*rightZ*preferredSide<0){tangentX=-tangentX;tangentZ=-tangentZ;}
+  const urgency=THREE.MathUtils.clamp((18-visibleObstacle.distance)/16,0,1);
+  const strength=urgency*(.65+area*3.2)*fov/30;
+  const sx=dx/(distance||1)+tangentX*.9*strength+awayX*.12*strength;
+  const sz=dz/(distance||1)+tangentZ*.9*strength+awayZ*.12*strength;
+  steeringYaw=Math.atan2(sx,sz);
+ }
+ const arc=visibleObstacle?THREE.MathUtils.degToRad(fov):0;
+ const turnOffsets=visibleObstacle?Array.from({length:25},(_,i)=>(i-12)*(arc/12)):[0];
+ let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=0;
  // Reject axis-sliding results that still aim into the obstacle. Try clear
  // tangent arcs on the locked opposite side before considering direct pursuit.
  for(const candidateOffset of turnOffsets){
-  const requestedX=Math.sin(targetYaw+candidateOffset)*step,requestedZ=Math.cos(targetYaw+candidateOffset)*step;
+  const requestedX=Math.sin(steeringYaw+candidateOffset)*step,requestedZ=Math.cos(steeringYaw+candidateOffset)*step;
   const candidate=cameraCollisionSlide(actor,requestedX,requestedZ);
   const actualLength=Math.hypot(candidate.x,candidate.z),requestedLength=Math.hypot(requestedX,requestedZ)||1;
   if(actualLength<.0001)continue;
@@ -334,7 +347,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(alignment<.82)continue;
   const progress=(candidate.x*dx+candidate.z*dz)/(actualLength*(distance||1));
   const sideScore=preferredSide?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
-  const score=progress*1.5+sideScore*(visibleObstacle?1.1:0)-Math.abs(candidateOffset-laneOffset)*.08;
+  const orbitAlignment=visibleObstacle?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
+  const score=progress*1.5+sideScore*(visibleObstacle?.45:0)+orbitAlignment*(visibleObstacle?.55:0)-Math.abs(candidateOffset)*.08;
   if(score>bestScore){bestScore=score;moved=candidate;chosenOffset=candidateOffset;}
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
