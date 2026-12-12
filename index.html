@@ -328,16 +328,26 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const laneOffset=rawLaneOffset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(rawLaneOffset));
  let heading=targetYaw+laneOffset;
  const step=Math.min(speed*fd,distance,1.05);
- let moveX=Math.sin(heading)*step,moveZ=Math.cos(heading)*step;
- let moved=cameraCollisionSlide(actor,moveX,moveZ);
- if(Math.hypot(moved.x,moved.z)<.0001&&lock){
-  // If the preferred opposite lane is physically closed, try the other lane
-  // once, then keep that choice stable while the object remains on screen.
-  const alternate=targetYaw-lock.offset;
-  moved=cameraCollisionSlide(actor,Math.sin(alternate)*step,Math.cos(alternate)*step);
-  if(Math.hypot(moved.x,moved.z)>.0001)lock.offset=-lock.offset;
+ const step=Math.min(speed*fd,distance,1.05);
+ const preferredSide=lock?.side||0;
+ const turnOffsets=lock?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.72,0]:[laneOffset];
+ let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=laneOffset;
+ // Reject axis-sliding results that still aim into the obstacle. Try clear
+ // tangent arcs on the locked opposite side before considering direct pursuit.
+ for(const candidateOffset of turnOffsets){
+  const requestedX=Math.sin(targetYaw+candidateOffset)*step,requestedZ=Math.cos(targetYaw+candidateOffset)*step;
+  const candidate=cameraCollisionSlide(actor,requestedX,requestedZ);
+  const actualLength=Math.hypot(candidate.x,candidate.z),requestedLength=Math.hypot(requestedX,requestedZ)||1;
+  if(actualLength<.0001)continue;
+  const alignment=(candidate.x*requestedX+candidate.z*requestedZ)/(actualLength*requestedLength);
+  if(alignment<.82)continue;
+  const progress=(candidate.x*dx+candidate.z*dz)/(actualLength*(distance||1));
+  const sideScore=preferredSide?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
+  const score=progress*1.5+sideScore*1.1-Math.abs(candidateOffset-laneOffset)*.08;
+  if(score>bestScore){bestScore=score;moved=candidate;chosenOffset=candidateOffset;}
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
+ if(lock&&chosenOffset!==laneOffset){lock.offset=chosenOffset;}
  p.x+=moved.x;p.z+=moved.z;
  const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
