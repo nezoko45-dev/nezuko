@@ -328,7 +328,6 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const laneOffset=rawLaneOffset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(rawLaneOffset));
  let heading=targetYaw+laneOffset;
  const step=Math.min(speed*fd,distance,1.05);
- const step=Math.min(speed*fd,distance,1.05);
  const preferredSide=lock?.side||0;
  const turnOffsets=lock?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.72,0]:[laneOffset];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=laneOffset;
