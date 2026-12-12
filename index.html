@@ -322,6 +322,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
  const step=Math.min(speed*fd,distance,1.05);
  let steeringYaw=targetYaw;
+ const held=ud.nezukoFovSteeringHold;
+ if(visibleObstacle&&held?.object===visibleObstacle.object)steeringYaw=held.heading;
  if(visibleObstacle){
   const navBox=visibleObstacle.object.userData.navBox;
   const obstacleX=(navBox.min.x+navBox.max.x)*.5,obstacleZ=(navBox.min.z+navBox.max.z)*.5;
@@ -334,8 +336,10 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   const strength=urgency*(.65+area*3.2)*fov/30;
   const sx=dx/(distance||1)+tangentX*.9*strength+awayX*.12*strength;
   const sz=dz/(distance||1)+tangentZ*.9*strength+awayZ*.12*strength;
-  steeringYaw=Math.atan2(sx,sz);
+  if(!(held?.object===visibleObstacle.object))steeringYaw=Math.atan2(sx,sz);
  }
+ if(visibleObstacle)ud.nezukoFovSteeringHold={object:visibleObstacle.object,heading:steeringYaw};
+ else ud.nezukoFovSteeringHold=null;
  const arc=visibleObstacle?THREE.MathUtils.degToRad(fov):0;
  const turnOffsets=visibleObstacle?Array.from({length:25},(_,i)=>(i-12)*(arc/12)):[0];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=0;
@@ -356,6 +360,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
  p.x+=moved.x;p.z+=moved.z;
+ if(visibleObstacle)ud.nezukoFovSteeringHold.heading=Math.atan2(moved.x,moved.z);
  const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
  ud.navigationMode=visibleObstacle?'perspective-visible-obstacle-avoidance':'perspective-screen-pursuit';
