@@ -353,11 +353,14 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const step=Math.min(speed*fd,distance,1.05);
  let steeringYaw=targetYaw;
  const held=ud.nezukoFovSteeringHold;
- if(visibleObstacle&&held?.object===visibleObstacle.object)steeringYaw=held.heading;
+ let obstacleDistance=Infinity,lockDirection=false;
  if(visibleObstacle){
   const navBox=visibleObstacle.object.userData.navBox;
   const obstacleX=(navBox.min.x+navBox.max.x)*.5,obstacleZ=(navBox.min.z+navBox.max.z)*.5;
-  const obstacleDistance=Math.hypot(obstacleX-p.x,obstacleZ-p.z);
+  obstacleDistance=Math.hypot(obstacleX-p.x,obstacleZ-p.z);
+  lockDirection=obstacleDistance<=9;
+  if(lockDirection&&held?.object===visibleObstacle.object)steeringYaw=held.heading;
+  else if(!lockDirection)ud.nezukoFovSteeringHold=null;
   const ox=p.x-obstacleX,oz=p.z-obstacleZ,ol=Math.hypot(ox,oz)||1;
   const awayX=ox/ol,awayZ=oz/ol,rightX=Math.cos(actor.rotation.y),rightZ=-Math.sin(actor.rotation.y);
   const sideX=rightX*preferredSide,sideZ=rightZ*preferredSide;
@@ -367,9 +370,9 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   // obstacle repulsion; it does not circle or orbit the obstacle.
   const sx=dx/(distance||1)+sideX*.9*strength+awayX*.35*strength;
   const sz=dz/(distance||1)+sideZ*.9*strength+awayZ*.35*strength;
-  if(!(held?.object===visibleObstacle.object))steeringYaw=Math.atan2(sx,sz);
+  if(!(lockDirection&&held?.object===visibleObstacle.object))steeringYaw=Math.atan2(sx,sz);
  }
- if(visibleObstacle)ud.nezukoFovSteeringHold={object:visibleObstacle.object,heading:steeringYaw};
+ if(visibleObstacle&&lockDirection)ud.nezukoFovSteeringHold={object:visibleObstacle.object,heading:steeringYaw};
  else ud.nezukoFovSteeringHold=null;
  const arc=visibleObstacle?THREE.MathUtils.degToRad(Math.max(0,fov-30)*.5):0;
  const turnOffsets=visibleObstacle?Array.from({length:25},(_,i)=>(i-12)*(arc/12)):[0];
