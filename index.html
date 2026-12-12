@@ -39,7 +39,10 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    if(local.z<-.05)nearestFront=Math.min(nearestFront,center.distanceTo(actor.position));
   }
   // A nearby object alone does not widen FOV: the direct target corridor must be blocked.
-  const pathBlocked=!!nezukoRaycastEdgeWaypoint(actor,tx,tz,.42);
+  const targetDistance=Math.hypot(tx-actor.position.x,tz-actor.position.z);
+  // Use the previous frame's center-screen depth samples as the blockage signal.
+  // The camera itself, not a separate target ray, decides when its FOV opens.
+  const pathBlocked=(actor.userData.cameraForwardObstacleDistance??55)<Math.min(targetDistance,55)-.25;
   const proximity=THREE.MathUtils.clamp((55-nearestFront)/53,0,1),eased=proximity*proximity*(3-2*proximity);
   const desiredHorizontalFov=pathBlocked?30+149.5*eased:30,previousHorizontalFov=actor.userData.screenHorizontalFov??30;
   const horizontalFov=pathBlocked?previousHorizontalFov+(desiredHorizontalFov-previousHorizontalFov)*.22:30;
@@ -61,6 +64,8 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
    const distance=(near*far)/(far-depth*(far-near));
    if(Number.isFinite(distance)&&distance>.25)sectorClearance[Math.min(8,Math.floor(x/8))].push(distance);
   }
+  const forwardDepths=sectorClearance.slice(3,6).flat().filter(d=>Number.isFinite(d)&&d>.25);
+  actor.userData.cameraForwardObstacleDistance=forwardDepths.length?Math.min(...forwardDepths):55;
   const targetYaw=Math.atan2(tx-actor.position.x,tz-actor.position.z),relative=Math.atan2(Math.sin(targetYaw-actor.rotation.y),Math.cos(targetYaw-actor.rotation.y));
   const halfFov=Math.atan(Math.tan(THREE.MathUtils.degToRad(perceptionCamera.fov*.5))*perceptionCamera.aspect);
   let best={score:-Infinity,offset:THREE.MathUtils.clamp(relative,-halfFov,halfFov),clearance:0};
