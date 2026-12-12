@@ -99,8 +99,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
     const rightClearance=sectorClearance.slice(5,9).flat().sort((a,b)=>a-b);
     const leftRoom=leftClearance.length?leftClearance[Math.floor((leftClearance.length-1)*.5)]:55;
     const rightRoom=rightClearance.length?rightClearance[Math.floor((rightClearance.length-1)*.5)]:55;
-    let side=centerX>=0?-1:1;
-    if(Math.abs(leftRoom-rightRoom)>.35)side=leftRoom>rightRoom?-1:1;
+    const side=centerX>=0?-1:1; // Right-side object -> left; left-side object -> right. Collision checks validate the step.
     visibleObjects.push({object,area,centerX,left:minX,right:maxX,top:minY,bottom:maxY,avoidOffset:side*Math.min(halfFov*.82,halfFov*(.12+area*1.35))});
    }
   }
