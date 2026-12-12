@@ -21,6 +21,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
  function scanNezukoCamera(actor,tx,tz,avoidOffset=null){
   const perceptionCamera=actor.userData?.perceptionCamera||(actor===boss?nezukoCamera:null);
   if(!perceptionCamera)return {offset:0,clearance:55};
+  actor.updateMatrixWorld(true);
   perceptionCamera.aspect=72/40;perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
   const oldOverride=scene.overrideMaterial,oldAutoClear=renderer.autoClear,oldClear=renderer.getClearColor(new THREE.Color()).clone(),oldAlpha=renderer.getClearAlpha();
   const hidden=[];
