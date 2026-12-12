@@ -319,6 +319,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const preferredSide=visibleObstacle?(visibleObstacle.centerX>=0?-1:1):0;
  const targetYaw=Math.atan2(dx,dz);
  const fov=actor.userData.screenHorizontalFov??30;
+ const fovEpisodeActive=fov>30.5;
+ if(!fovEpisodeActive)ud.nezukoFovDirectionLock=null;
  const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
  const step=Math.min(speed*fd,distance,1.05);
  let steeringYaw=targetYaw;
@@ -343,9 +345,17 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const arc=visibleObstacle?THREE.MathUtils.degToRad(fov):0;
  const turnOffsets=visibleObstacle?Array.from({length:25},(_,i)=>(i-12)*(arc/12)):[0];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=0;
+ const directionLock=fovEpisodeActive?ud.nezukoFovDirectionLock:null;
+ if(directionLock){
+  const requestedX=directionLock.x*step,requestedZ=directionLock.z*step;
+  const candidate=cameraCollisionSlide(actor,requestedX,requestedZ);
+  const actualLength=Math.hypot(candidate.x,candidate.z),requestedLength=Math.hypot(requestedX,requestedZ)||1;
+  if(actualLength>.0001&&(candidate.x*requestedX+candidate.z*requestedZ)/(actualLength*requestedLength)>=.82){moved=candidate;bestScore=Infinity;}
+  else ud.nezukoFovDirectionLock=null;
+ }
  // Reject axis-sliding results that still aim into the obstacle. Try clear
  // tangent arcs on the locked opposite side before considering direct pursuit.
- for(const candidateOffset of turnOffsets){
+ for(const candidateOffset of (bestScore===Infinity?[]:turnOffsets)){
   const requestedX=Math.sin(steeringYaw+candidateOffset)*step,requestedZ=Math.cos(steeringYaw+candidateOffset)*step;
   const candidate=cameraCollisionSlide(actor,requestedX,requestedZ);
   const actualLength=Math.hypot(candidate.x,candidate.z),requestedLength=Math.hypot(requestedX,requestedZ)||1;
@@ -360,6 +370,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
  p.x+=moved.x;p.z+=moved.z;
+ if(fovEpisodeActive&&!ud.nezukoFovDirectionLock){const l=Math.hypot(moved.x,moved.z)||1;ud.nezukoFovDirectionLock={x:moved.x/l,z:moved.z/l};}
  if(visibleObstacle)ud.nezukoFovSteeringHold.heading=Math.atan2(moved.x,moved.z);
  const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
