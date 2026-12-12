@@ -321,7 +321,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
  const laneOffset=visibleObstacle?preferredSide*(normalArc+sharpTurn*(sharpArc-normalArc))*(.55+area*.7):scan.offset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(scan.offset));
  const step=Math.min(speed*fd,distance,1.05);
- const turnOffsets=visibleObstacle?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.42,-preferredSide*.72,-preferredSide*1.05,-preferredSide*1.32,0]:[laneOffset];
+ const turnOffsets=visibleObstacle?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.42,-preferredSide*.72,-preferredSide*1.05,-preferredSide*1.32,0]:[0];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=laneOffset;
  // Reject axis-sliding results that still aim into the obstacle. Try clear
  // tangent arcs on the locked opposite side before considering direct pursuit.
