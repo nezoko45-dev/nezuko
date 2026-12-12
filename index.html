@@ -317,7 +317,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0};}ud.navigationMode='stuck-recovery-backup';return true;}
  const insideObjectBounds=city.children.some(group=>group.children.some(obstacle=>{
   const b=obstacle.userData.navBox;
-  return b&&b.max.y>.1&&p.x>=b.min.x-.42&&p.x<=b.max.x+.42&&p.z>=b.min.z-.42&&p.z<=b.max.z+.42;
+  return b&&b.max.y>.1&&p.x>=b.min.x-.48&&p.x<=b.max.x+.48&&p.z>=b.min.z-.48&&p.z<=b.max.z+.48;
  }));
  const stuck=ud.nezukoStuckSample||(ud.nezukoStuckSample={x:p.x,z:p.z,time:0});
  if(!insideObjectBounds){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}
@@ -344,7 +344,9 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const targetYaw=Math.atan2(dx,dz);
  const fov=actor.userData.screenHorizontalFov??30;
  const fovEpisodeActive=fov>30.5;
- if(!fovEpisodeActive)ud.nezukoFovDirectionLock=null;
+ // Keep steering responsive during the widening FOV episode; continuity comes
+ // from persistent-vector smoothing and the held obstacle side, not a frozen heading.
+ ud.nezukoFovDirectionLock=null;
  const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
  const step=Math.min(speed*fd,distance,1.05);
  let steeringYaw=targetYaw;
@@ -367,20 +369,14 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  }
  if(visibleObstacle)ud.nezukoFovSteeringHold={object:visibleObstacle.object,heading:steeringYaw};
  else ud.nezukoFovSteeringHold=null;
- const arc=visibleObstacle?THREE.MathUtils.degToRad(fov):0;
+ const arc=visibleObstacle?THREE.MathUtils.degToRad(Math.max(0,fov-30)*.5):0;
  const turnOffsets=visibleObstacle?Array.from({length:25},(_,i)=>(i-12)*(arc/12)):[0];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=0;
- const directionLock=fovEpisodeActive?ud.nezukoFovDirectionLock:null;
- if(directionLock){
-  const requestedX=directionLock.x*step,requestedZ=directionLock.z*step;
-  const candidate=cameraCollisionSlide(actor,requestedX,requestedZ);
-  const actualLength=Math.hypot(candidate.x,candidate.z),requestedLength=Math.hypot(requestedX,requestedZ)||1;
-  if(actualLength>.0001&&(candidate.x*requestedX+candidate.z*requestedZ)/(actualLength*requestedLength)>=.82){moved=candidate;bestScore=Infinity;}
-  else ud.nezukoFovDirectionLock=null;
- }
+ // Evaluate the complete camera steering arc each frame so its usable
+ // steering range grows smoothly as horizontal FOV rises above 30 degrees.
  // Reject axis-sliding results that still aim into the obstacle. Try clear
  // tangent arcs on the locked opposite side before considering direct pursuit.
- for(const candidateOffset of (bestScore===Infinity?[]:turnOffsets)){
+ for(const candidateOffset of turnOffsets){
   const requestedX=Math.sin(steeringYaw+candidateOffset)*step,requestedZ=Math.cos(steeringYaw+candidateOffset)*step;
   const candidate=cameraCollisionSlide(actor,requestedX,requestedZ);
   const actualLength=Math.hypot(candidate.x,candidate.z),requestedLength=Math.hypot(requestedX,requestedZ)||1;
@@ -394,12 +390,12 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(score>bestScore){bestScore=score;moved=candidate;chosenOffset=candidateOffset;}
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
- // Smooth the selected screen/orbit vector across frames, then validate the
+ // Smooth the selected persistent screen-steering vector across frames, then validate the
  // blended displacement against the same camera collision slide.
  let moveX=moved.x,moveZ=moved.z;
  const movedLength=Math.hypot(moveX,moveZ)||1;
  const previousVector=ud.navigationVector;
- if(previousVector&&Number.isFinite(previousVector.x)&&Number.isFinite(previousVector.z)&&!(fovEpisodeActive&&ud.nezukoFovDirectionLock)){
+ if(previousVector&&Number.isFinite(previousVector.x)&&Number.isFinite(previousVector.z)){
   const blend=1-Math.exp(-fd*4.2);
   let vx=previousVector.x+(moveX/movedLength-previousVector.x)*blend,vz=previousVector.z+(moveZ/movedLength-previousVector.z)*blend;
   const length=Math.hypot(vx,vz)||1;vx/=length;vz/=length;
@@ -411,7 +407,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  ud.navigationVector={x:moveX/moveLength,z:moveZ/moveLength};
  ud.steeringVector={x:moveX/moveLength,z:moveZ/moveLength};
  p.x+=moveX;p.z+=moveZ;
- if(fovEpisodeActive&&!ud.nezukoFovDirectionLock){ud.nezukoFovDirectionLock={x:moveX/moveLength,z:moveZ/moveLength};}
+ ud.nezukoFovDirectionLock=null;
  if(visibleObstacle)ud.nezukoFovSteeringHold.heading=Math.atan2(moveX,moveZ);
  const yaw=Math.atan2(moveX,moveZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  const sharpTurn=THREE.MathUtils.clamp(Math.abs(delta)/Math.PI,0,1);
