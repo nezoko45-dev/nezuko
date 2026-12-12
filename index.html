@@ -311,25 +311,17 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  // screen rectangles naturally shrink with distance and expand as they approach.
  const scan=scanNezukoCamera(actor,tx,tz);
  const visible=scan.visibleObjects||[];
- let lock=ud.screenLaneLock;
- if(lock&&!visible.some(v=>v.object===lock.object))lock=null;
- if(!lock&&visible.length){
-  const info=visible.slice().sort((a,b)=>b.area-a.area)[0];
-  const side=info.centerX>=0?-1:1;
-  lock=ud.screenLaneLock={object:info.object,side,area:info.area,offset:info.avoidOffset};
- }else if(lock){
-  const info=visible.find(v=>v.object===lock.object);
-  if(info){lock.area=info.area;lock.offset=info.avoidOffset;}
- }
+ // Use only obstacles visible in this frame. Their screen position and
+ // projected area directly determine the current opposite-side steering arc.
+ const visibleObstacle=visible.slice().sort((a,b)=>a.distance-b.distance)[0]||null;
+ const preferredSide=visibleObstacle?(visibleObstacle.centerX>=0?-1:1):0;
  const targetYaw=Math.atan2(dx,dz);
  const wideTurn=THREE.MathUtils.clamp(((actor.userData.screenHorizontalFov??30)-100)/65,0,1),sharpTurn=wideTurn*wideTurn*(3-2*wideTurn);
- const rawLaneOffset=lock?lock.offset:scan.offset;
  const normalArc=.18,sharpArc=1.12;
- const laneOffset=rawLaneOffset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(rawLaneOffset));
- let heading=targetYaw+laneOffset;
+ const area=visibleObstacle?THREE.MathUtils.clamp(visibleObstacle.area||0,0,1):0;
+ const laneOffset=visibleObstacle?preferredSide*(normalArc+sharpTurn*(sharpArc-normalArc))*(.55+area*.7):scan.offset*(normalArc+sharpTurn*(sharpArc-normalArc))/Math.max(.18,Math.abs(scan.offset));
  const step=Math.min(speed*fd,distance,1.05);
- const preferredSide=lock?.side||0;
- const turnOffsets=lock?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.72,0]:[laneOffset];
+ const turnOffsets=visibleObstacle?[laneOffset,preferredSide*.42,preferredSide*.72,preferredSide*1.05,preferredSide*1.32,-preferredSide*.42,-preferredSide*.72,-preferredSide*1.05,-preferredSide*1.32,0]:[laneOffset];
  let moved={x:0,z:0},bestScore=-Infinity,chosenOffset=laneOffset;
  // Reject axis-sliding results that still aim into the obstacle. Try clear
  // tangent arcs on the locked opposite side before considering direct pursuit.
@@ -342,16 +334,15 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(alignment<.82)continue;
   const progress=(candidate.x*dx+candidate.z*dz)/(actualLength*(distance||1));
   const sideScore=preferredSide?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
-  const score=progress*1.5+sideScore*1.1-Math.abs(candidateOffset-laneOffset)*.08;
+  const score=progress*1.5+sideScore*(visibleObstacle?1.1:0)-Math.abs(candidateOffset-laneOffset)*.08;
   if(score>bestScore){bestScore=score;moved=candidate;chosenOffset=candidateOffset;}
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
- if(lock&&chosenOffset!==laneOffset){lock.offset=chosenOffset;}
  p.x+=moved.x;p.z+=moved.z;
  const yaw=Math.atan2(moved.x,moved.z),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+sharpTurn*5.2)*fd,(3.4+sharpTurn*5.2)*fd);
- ud.navigationMode=lock?'perspective-opposite-lane':'perspective-screen-pursuit';
- ud.screenLaneOffset=lock?.offset||0;
+ ud.navigationMode=visibleObstacle?'perspective-visible-obstacle-avoidance':'perspective-screen-pursuit';
+ ud.screenLaneOffset=visibleObstacle?chosenOffset:0;
  return Math.hypot(moved.x,moved.z)>.0005;
 }
 function brakeNezukoVelocity(actor,dt){
