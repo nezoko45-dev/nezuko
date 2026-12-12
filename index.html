@@ -309,8 +309,17 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   const wantedX=Math.sin(actor.rotation.y)*step,wantedZ=Math.cos(actor.rotation.y)*step;
   const safeMove=cameraCollisionSlide(actor,wantedX,wantedZ);
   if(Math.hypot(safeMove.x,safeMove.z)>.0005){
+   ud.objectLockStuckMs=0;
    actor.position.x+=safeMove.x;actor.position.z+=safeMove.z;
    return true;
+  }
+  // Physical collision stalls use their own timer; they never affect cameraBlockedMs.
+  ud.objectLockStuckMs=(ud.objectLockStuckMs||0)+dt*1000;
+  if(ud.objectLockStuckMs>2){
+   ud.objectSteeringLock=null;
+   ud.cameraAvoidOffset=steeringOffset;
+   ud.cameraPerception=null;ud.cameraScanClock=0;
+   ud.objectLockStuckMs=0;
   }
   return false;
  }
