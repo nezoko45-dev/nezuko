@@ -371,8 +371,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(alignment<.82)continue;
   const progress=(candidate.x*dx+candidate.z*dz)/(actualLength*(distance||1));
   const sideScore=preferredSide?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
-  const orbitAlignment=visibleObstacle?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
-  const score=progress*1.5+sideScore*(visibleObstacle?.45:0)+orbitAlignment*(visibleObstacle?.55:0)-Math.abs(candidateOffset)*.08;
+  const screenSideAlignment=visibleObstacle?((candidate.x*Math.cos(actor.rotation.y)-candidate.z*Math.sin(actor.rotation.y))/actualLength)*preferredSide:0;
+  const score=progress*1.5+sideScore*(visibleObstacle?.45:0)+screenSideAlignment*(visibleObstacle?.55:0)-Math.abs(candidateOffset)*.08;
   if(score>bestScore){bestScore=score;moved=candidate;chosenOffset=candidateOffset;}
  }
  if(Math.hypot(moved.x,moved.z)<.0001){ud.navigationMode='screen-lane-blocked';return false}
