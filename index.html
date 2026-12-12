@@ -60,6 +60,8 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
   for(const group of city.children)for(const object of group.children){
    const box=object.userData.navBox;
    if(!box||box.max.y<=.1||!viewFrustum.intersectsBox(box))continue;
+   const objectX=(box.min.x+box.max.x)*.5,objectZ=(box.min.z+box.max.z)*.5;
+   if(Math.hypot(objectX-actor.position.x,objectZ-actor.position.z)>9)continue;
    const corners=[];
    for(let ix=0;ix<2;ix++)for(let iy=0;iy<2;iy++)for(let iz=0;iz<2;iz++){
     const point=new THREE.Vector3(ix?box.max.x:box.min.x,iy?box.max.y:box.min.y,iz?box.max.z:box.min.z).project(perceptionCamera);
