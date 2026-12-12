@@ -26,9 +26,11 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerW
   // Use the same adaptive horizontal-FOV curve as the other games.
   // The depth camera narrows to 30 degrees at distance and opens toward
   // 179.5 degrees as the nearest object in front approaches.
-  perceptionCamera.position.set(actor.position.x,actor.position.y+1.25,actor.position.z);
-  perceptionCamera.rotation.set(0,actor.rotation.y+Math.PI,0);
-  perceptionCamera.updateProjectionMatrix();perceptionCamera.updateMatrixWorld(true);
+  // This camera is parented to its NPC, so keep its pose actor-local;
+  // the actor's own rotation supplies world-facing direction.
+  perceptionCamera.position.set(0,1.25,0);
+  perceptionCamera.rotation.set(0,Math.PI,0);
+  perceptionCamera.updateProjectionMatrix();actor.updateMatrixWorld(true);perceptionCamera.updateMatrixWorld(true);
   let nearestFront=55;
   for(const group of city.children)for(const object of group.children){
    const box=object.userData.navBox;if(!box||box.max.y<=.1)continue;
