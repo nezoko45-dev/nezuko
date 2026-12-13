@@ -344,8 +344,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  const visibleCount=mainChaser?visible.length:0;
  let mainTimer=Math.max(0,(ud.mainSteeringTimer||0)-fd);
  if(visibleCount===0){ud.mainSteeringEncounter=false;ud.mainSteeringLockedYaw=null;ud.mainSteeringLastCount=0;mainTimer=0;}
- else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;ud.mainSteeringLastCount=visibleCount;mainTimer=visibleCount*.24;}
- else if(visibleCount>(ud.mainSteeringLastCount||0)&&Number.isFinite(ud.mainSteeringLockedYaw)){mainTimer+=(visibleCount-(ud.mainSteeringLastCount||0))*.24;ud.mainSteeringLastCount=visibleCount;}
+ else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;ud.mainSteeringLastCount=visibleCount;mainTimer=visibleCount;}
+ else if(visibleCount>(ud.mainSteeringLastCount||0)&&Number.isFinite(ud.mainSteeringLockedYaw)){mainTimer+=(visibleCount-(ud.mainSteeringLastCount||0));ud.mainSteeringLastCount=visibleCount;}
  ud.mainSteeringTimer=mainTimer;
  for(let i=0;i<=32;i++){
   const screenX=-.96+i*(1.92/32),yaw=actor.rotation.y+Math.atan(screenX*half);
