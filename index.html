@@ -407,7 +407,7 @@ function brakeNezukoVelocity(actor,dt){
   if(Number.isFinite(left)&&right>=-1.15&&left<=1.15&&top>=-1.15&&bottom<=1.15&&near<40)
    projected.push({min:left,max:right,depth:near});
  }
- const arcObstacleCount=projected.length,arcDegrees=Math.min(60,arcObstacleCount*5);
+ const arcObstacleCount=projected.length,arcDegrees=arcObstacleCount*5;
  const arcWidth=THREE.MathUtils.degToRad(arcDegrees),samples=arcObstacleCount?Math.ceil(arcDegrees/5)*2+1:1;
  ud.screenSteeringObstacleCount=arcObstacleCount;ud.screenSteeringArcDegrees=arcDegrees;
  let bestYaw=targetYaw,bestScore=Infinity;
