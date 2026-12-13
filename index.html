@@ -347,7 +347,14 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  for(const interval of mergedIntervals){if(interval.min-gapCursor>.06)screenGaps.push({min:gapCursor,max:interval.min});gapCursor=Math.max(gapCursor,interval.max);}
  if(1-gapCursor>.06)screenGaps.push({min:gapCursor,max:1});
  const targetScreen=Math.tan(Math.atan2(Math.sin(targetYaw-actor.rotation.y),Math.cos(targetYaw-actor.rotation.y)))/Math.tan(THREE.MathUtils.degToRad((actor.userData.screenHorizontalFov??80)*.5));
- const selectedGap=screenGaps.slice().sort((a,b)=>Math.abs(THREE.MathUtils.clamp(targetScreen,a.min+.035,a.max-.035)-targetScreen)-Math.abs(THREE.MathUtils.clamp(targetScreen,b.min+.035,b.max-.035)-targetScreen))[0]||null;
+ // Treat every projected object rectangle as a blocked screen interval.
+ // Prefer the gap closest to the target, with a bonus for wider usable openings.
+ const selectedGap=screenGaps.slice().sort((a,b)=>{
+  const ax=THREE.MathUtils.clamp(targetScreen,a.min+.035,a.max-.035),bx=THREE.MathUtils.clamp(targetScreen,b.min+.035,b.max-.035);
+  const scoreA=Math.abs(ax-targetScreen)-(a.max-a.min)*.22;
+  const scoreB=Math.abs(bx-targetScreen)-(b.max-b.min)*.22;
+  return scoreA-scoreB;
+ })[0]||null;
  const gapScreenX=selectedGap?THREE.MathUtils.clamp(targetScreen,selectedGap.min+.035,selectedGap.max-.035):THREE.MathUtils.clamp(targetScreen,-.95,.95);
  const preferredSide=visibleObstacle?(gapScreenX>=0?1:-1):0;
  const fov=actor.userData.screenHorizontalFov??30;
