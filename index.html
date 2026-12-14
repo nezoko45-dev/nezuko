@@ -318,6 +318,30 @@ function nezukoMainRayClear(actor,yaw,distance,radius=.42){
  }
  return true;
 }
+function nezukoTrailSegmentClear(actor,ax,az,bx,bz,radius=.48){
+ const length=Math.hypot(bx-ax,bz-az),steps=Math.max(1,Math.ceil(length/.18));
+ for(let i=1;i<=steps;i++){const t=i/steps;if(!cameraMoveClear(actor,ax+(bx-ax)*t,az+(bz-az)*t,radius))return false;}return true;
+}
+function buildNezukoCameraTrail(actor,tx,tz){
+ const p=actor.position,goal={x:tx,z:tz},blockers=[];
+ for(const group of city.children)for(const o of group.children){const b=o.userData.navBox;if(!b||b.max.y<=.1)continue;
+  const hx=(b.max.x-b.min.x)*.5+.62,hz=(b.max.z-b.min.z)*.5+.62,cx=(b.min.x+b.max.x)*.5,cz=(b.min.z+b.max.z)*.5;
+  const dx=goal.x-p.x,dz=goal.z-p.z,t=Math.max(0,Math.min(1,((cx-p.x)*dx+(cz-p.z)*dz)/(dx*dx+dz*dz||1)));
+  if(Math.hypot(cx-(p.x+dx*t),cz-(p.z+dz*t))<Math.max(hx,hz)+.2)blockers.push({b,hx,hz,cx,cz,t});
+ }
+ blockers.sort((a,b)=>a.t-b.t);const route=[];let from={x:p.x,z:p.z};
+ for(const o of blockers){const corners=[{x:o.b.min.x-.62,z:o.b.min.z-.62},{x:o.b.min.x-.62,z:o.b.max.z+.62},{x:o.b.max.x+.62,z:o.b.min.z-.62},{x:o.b.max.x+.62,z:o.b.max.z+.62}].sort((a,b)=>Math.hypot(a.x-from.x,a.z-from.z)-Math.hypot(b.x-from.x,b.z-from.z));
+  const c=corners.find(q=>nezukoTrailSegmentClear(actor,from.x,from.z,q.x,q.z)&&nezukoTrailSegmentClear(actor,q.x,q.z,goal.x,goal.z));
+  if(c){route.push(c);from=c;}
+ }
+ route.push(goal);return route;
+}
+function updateNezukoTrailMonitor(actor){
+ let c=document.getElementById('nezukoTrailMonitor');if(!c){c=document.createElement('canvas');c.id='nezukoTrailMonitor';c.width=250;c.height=180;Object.assign(c.style,{position:'fixed',right:'12px',bottom:'12px',width:'250px',height:'180px',zIndex:'30',background:'#07131b',border:'1px solid #43e8f0',pointerEvents:'none'});document.body.appendChild(c);}
+ const p=actor.position,ctx=c.getContext('2d'),scale=250/32;ctx.clearRect(0,0,250,180);ctx.fillStyle='#07131b';ctx.fillRect(0,0,250,180);const sx=x=>125+(x-p.x)*scale,sy=z=>90+(z-p.z)*scale;
+ for(const g of city.children)for(const o of g.children){const b=o.userData.navBox;if(!b||Math.abs((b.min.x+b.max.x)*.5-p.x)>16||Math.abs((b.min.z+b.max.z)*.5-p.z)>16)continue;ctx.fillStyle='#596873';ctx.fillRect(sx(b.min.x),sy(b.min.z),(b.max.x-b.min.x)*scale,(b.max.z-b.min.z)*scale);}
+ const trail=actor.userData.cameraTrail||[];ctx.strokeStyle='#35f2ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(125,90);for(const q of trail)ctx.lineTo(sx(q.x),sy(q.z));ctx.stroke();ctx.fillStyle='white';ctx.beginPath();ctx.arc(125,90,4,0,7);ctx.fill();ctx.fillStyle='#35f2ff';ctx.font='10px sans-serif';ctx.fillText('TOP-DOWN CAMERA · TRAIL',7,13);
+}
 function moveActorByCamera(actor,tx,tz,speed,dt){
  const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));
  if(fd<=0||speed<=0)return false;
@@ -336,9 +360,16 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   ud.navigationMode='stuck-recovery-backup';return true;
  }stuck.x=p.x;stuck.z=p.z;stuck.time=0;}}
  if(distance<.15){ud.navigationMode='target-reached';return false;}
+ const sameTrail=ud.cameraTrailGoal&&Math.hypot(ud.cameraTrailGoal.x-tx,ud.cameraTrailGoal.z-tz)<1.1;
+ if(!sameTrail||!ud.cameraTrail?.length||ud.cameraTrailRefresh<=0){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;ud.cameraTrailGoal={x:tx,z:tz};ud.cameraTrailRefresh=.2;}
+ ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-fd);
+ let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.58)ti++;ud.cameraTrailIndex=ti;
+ let wp=ud.cameraTrail[ti]||{x:tx,z:tz};
+ if(!nezukoTrailSegmentClear(actor,p.x,p.z,wp.x,wp.z)){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;wp=ud.cameraTrail[0]||{x:tx,z:tz};}
+ updateNezukoTrailMonitor(actor);
  const scan=scanNezukoCamera(actor,tx,tz),visible=scan.visibleObjects||[];
  const mainChaser=!!ud.mainChaser,visibleCount=mainChaser?visible.length:0;
- const targetYaw=Math.atan2(dx,dz),step=Math.min(speed*fd,distance,1.05);
+ const targetYaw=Math.atan2(wp.x-p.x,wp.z-p.z),step=Math.min(speed*fd,Math.hypot(wp.x-p.x,wp.z-p.z),1.05);
  let timer=Math.max(0,(ud.mainSteeringTimer||0)-fd),last=ud.mainSteeringLastCount||0;
  if(visibleCount===0){ud.mainSteeringEncounter=false;ud.mainSteeringLockedYaw=null;timer=0;last=0;}
  else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;timer=visibleCount;last=visibleCount;}
@@ -346,9 +377,9 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  ud.mainSteeringLastCount=last;ud.mainSteeringTimer=timer;ud.perspectiveObjectCount=visibleCount;
  const canMove=yaw=>{
   if(mainChaser&&!nezukoMainRayClear(actor,yaw,Math.max(step*2.5,1.2)))return null;
-  const raw={x:Math.sin(yaw)*step,z:Math.cos(yaw)*step},m=cameraCollisionSlide(actor,raw.x,raw.z),length=Math.hypot(m.x,m.z);
-  if(length<.0001)return null;
-  return {x:m.x/length,z:m.z/length,length};
+  const raw={x:Math.sin(yaw)*step,z:Math.cos(yaw)*step};
+  if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+raw.x,p.z+raw.z))return null;
+  return {x:Math.sin(yaw),z:Math.cos(yaw),length:step};
  };
  let chosen=null;
  if(visibleCount>0&&timer>0&&Number.isFinite(ud.mainSteeringLockedYaw)){
