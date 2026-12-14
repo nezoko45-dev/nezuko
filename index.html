@@ -331,7 +331,8 @@ function buildNezukoCameraTrail(actor,tx,tz){
  }
  blockers.sort((a,b)=>a.t-b.t);const route=[];let from={x:p.x,z:p.z};
  for(const o of blockers){const corners=[{x:o.b.min.x-.62,z:o.b.min.z-.62},{x:o.b.min.x-.62,z:o.b.max.z+.62},{x:o.b.max.x+.62,z:o.b.min.z-.62},{x:o.b.max.x+.62,z:o.b.max.z+.62}].sort((a,b)=>Math.hypot(a.x-from.x,a.z-from.z)-Math.hypot(b.x-from.x,b.z-from.z));
-  const c=corners.find(q=>nezukoTrailSegmentClear(actor,from.x,from.z,q.x,q.z)&&nezukoTrailSegmentClear(actor,q.x,q.z,goal.x,goal.z));
+  const segmentHitsThis=(a,b)=>{for(let k=1;k<24;k++){const t=k/24,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;if(x>o.b.min.x-.08&&x<o.b.max.x+.08&&z>o.b.min.z-.08&&z<o.b.max.z+.08)return true;}return false;};
+  const c=corners.find(q=>nezukoTrailSegmentClear(actor,from.x,from.z,q.x,q.z)&&!segmentHitsThis(q,goal));
   if(c){route.push(c);from=c;}
  }
  route.push(goal);return route;
