@@ -402,13 +402,19 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
   if(chosen&&visibleCount>0&&timer>0){ud.mainSteeringLockedYaw=chosen.yaw??Math.atan2(chosen.x,chosen.z);ud.mainSteeringMode='locked-ray-detour';}
  }
  if(!chosen){ud.navigationMode='raycast-no-safe-step';return false;}
- const previous=ud.navigationVector,blend=previous?1-Math.exp(-fd*4.2):1;
- let vx=previous?previous.x+(chosen.x-previous.x)*blend:chosen.x;
- let vz=previous?previous.z+(chosen.z-previous.z)*blend:chosen.z;
- const len=Math.hypot(vx,vz)||1;vx/=len;vz/=len;
- const move=cameraCollisionSlide(actor,vx*chosen.length,vz*chosen.length);
- let moveX=move.x,moveZ=move.z;
- if(Math.hypot(moveX,moveZ)<.0001){moveX=chosen.x*chosen.length;moveZ=chosen.z*chosen.length;}
+ let moveX,moveZ;
+ if(mainChaser){
+  moveX=chosen.x*chosen.length;moveZ=chosen.z*chosen.length;
+  if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+moveX,p.z+moveZ)){ud.navigationMode='trail-collision-guard';return false;}
+ }else{
+  const previous=ud.navigationVector,blend=previous?1-Math.exp(-fd*4.2):1;
+  let vx=previous?previous.x+(chosen.x-previous.x)*blend:chosen.x;
+  let vz=previous?previous.z+(chosen.z-previous.z)*blend:chosen.z;
+  const len=Math.hypot(vx,vz)||1;vx/=len;vz/=len;
+  const move=cameraCollisionSlide(actor,vx*chosen.length,vz*chosen.length);
+  moveX=move.x;moveZ=move.z;
+  if(Math.hypot(moveX,moveZ)<.0001){moveX=chosen.x*chosen.length;moveZ=chosen.z*chosen.length;}
+ }
  const moveLength=Math.hypot(moveX,moveZ);if(moveLength<.0001)return false;
  const actualX=moveX/moveLength,actualZ=moveZ/moveLength;
  ud.navigationVector={x:actualX,z:actualZ};ud.steeringVector={x:actualX,z:actualZ};
