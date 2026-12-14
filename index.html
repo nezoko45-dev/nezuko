@@ -282,88 +282,23 @@ function updateNezukoTrailMonitor(actor){
  const trail=actor.userData.cameraTrail||[];ctx.strokeStyle='#35f2ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(125,90);for(const q of trail)ctx.lineTo(sx(q.x),sy(q.z));ctx.stroke();ctx.fillStyle='white';ctx.beginPath();ctx.arc(125,90,4,0,7);ctx.fill();ctx.fillStyle='#35f2ff';ctx.font='10px sans-serif';ctx.fillText('TOP-DOWN CAMERA · TRAIL',7,13);
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
- const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));
- if(fd<=0||speed<=0)return false;
- const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);
- const recovery=ud.nezukoCollisionBypassRecovery;
+ const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));if(fd<=0||speed<=0)return false;
+ const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz),recovery=ud.nezukoCollisionBypassRecovery;
  if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0};}ud.navigationMode='stuck-recovery-backup';return true;}
- const insideObjectBounds=city.children.some(group=>group.children.some(obstacle=>{
-  const b=obstacle.userData.navBox;return b&&b.max.y>.1&&p.x>=b.min.x-.48&&p.x<=b.max.x+.48&&p.z>=b.min.z-.48&&p.z<=b.max.z+.48;
- }));
- const stuck=ud.nezukoStuckSample||(ud.nezukoStuckSample={x:p.x,z:p.z,time:0});
- if(!insideObjectBounds){stuck.x=p.x;stuck.z=p.z;stuck.time=0;}
- else{stuck.time+=fd;if(stuck.time>=.5){const progress=Math.hypot(p.x-stuck.x,p.z-stuck.z);if(progress<.08){
-  const heading=Number.isFinite(actor.rotation.y)?actor.rotation.y:0;
-  ud.nezukoCollisionBypassRecovery={dirX:-Math.sin(heading),dirZ:-Math.cos(heading),remaining:1.35};
-  ud.nezukoFovDirectionLock=null;ud.nezukoFovSteeringHold=null;ud.screenLaneLock=null;
-  ud.navigationMode='stuck-recovery-backup';return true;
- }stuck.x=p.x;stuck.z=p.z;stuck.time=0;}}
  if(distance<.15){ud.navigationMode='target-reached';return false;}
- const trailTarget=targetRef||null,newTarget=ud.cameraTrailTargetRef!==trailTarget;
- if(!ud.cameraTrail?.length||newTarget){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;ud.cameraTrailGoal={x:tx,z:tz};ud.cameraTrailTargetRef=trailTarget;ud.cameraTrailRefresh=.2;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;}
- if(ud.cameraTrail?.length)ud.cameraTrail[ud.cameraTrail.length-1]={x:tx,z:tz};
- ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-fd);
- let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.58)ti++;ud.cameraTrailIndex=ti;
- let wp=ud.cameraTrail[ti]||{x:tx,z:tz};
- if(!nezukoTrailSegmentClear(actor,p.x,p.z,wp.x,wp.z)){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;wp=ud.cameraTrail[0]||{x:tx,z:tz};}
- updateNezukoTrailMonitor(actor);
-  if(!ud.cameraTrailDrawn){ud.cameraTrailReadyAt=ud.cameraTrailReadyAt||performance.now()+700;if(performance.now()<ud.cameraTrailReadyAt){ud.navigationMode='drawing-camera-trail';return false;}ud.cameraTrailDrawn=true;}
- const scan=scanNezukoCamera(actor,tx,tz),visible=scan.visibleObjects||[];
- const mainChaser=!!ud.mainChaser,visibleCount=mainChaser?visible.length:0;
- const targetYaw=Math.atan2(wp.x-p.x,wp.z-p.z),step=Math.min(speed*fd,Math.hypot(wp.x-p.x,wp.z-p.z),1.05);
- let timer=Math.max(0,(ud.mainSteeringTimer||0)-fd),last=ud.mainSteeringLastCount||0;
- if(visibleCount===0){ud.mainSteeringEncounter=false;ud.mainSteeringLockedYaw=null;timer=0;last=0;}
- else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;timer=visibleCount;last=visibleCount;}
- else if(visibleCount>last){timer+=visibleCount-last;last=visibleCount;}
- ud.mainSteeringLastCount=last;ud.mainSteeringTimer=timer;ud.perspectiveObjectCount=visibleCount;
- const canMove=yaw=>{
-  const raw={x:Math.sin(yaw)*step,z:Math.cos(yaw)*step};
-  if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+raw.x,p.z+raw.z))return null;
-  return {x:Math.sin(yaw),z:Math.cos(yaw),length:step};
- };
- let chosen=null;
- if(visibleCount>0&&timer>0&&Number.isFinite(ud.mainSteeringLockedYaw)){
-  chosen=canMove(ud.mainSteeringLockedYaw);
-  if(!chosen){ud.mainSteeringLockedYaw=null;ud.mainSteeringMode='collision-blocked-reselect';}
- }
- if(!chosen){
-  chosen=canMove(targetYaw);
-  if(!chosen){
-   let best=null,bestScore=-Infinity;
-   for(const degrees of [12,-12,24,-24,38,-38,55,-55,75,-75,100,-100,130,-130,160,-160]){
-    const yaw=targetYaw+THREE.MathUtils.degToRad(degrees),candidate=canMove(yaw);if(!candidate)continue;
-    const progress=candidate.x*(dx/(distance||1))+candidate.z*(dz/(distance||1));
-    const score=progress*3-Math.abs(degrees)*.002;
-    if(score>bestScore){bestScore=score;best={...candidate,yaw};}
-   }
-   chosen=best;
-   if(chosen)ud.mainSteeringMode='collision-detour';
-  }else ud.mainSteeringMode='direct-chase';
-  if(chosen&&visibleCount>0&&timer>0){ud.mainSteeringLockedYaw=chosen.yaw??Math.atan2(chosen.x,chosen.z);ud.mainSteeringMode='locked-collision-detour';}
- }
- if(!chosen){ud.navigationMode='no-safe-collision-step';return false;}
- let moveX,moveZ;
- if(mainChaser){
-  moveX=chosen.x*chosen.length;moveZ=chosen.z*chosen.length;
-  if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+moveX,p.z+moveZ)){ud.navigationMode='trail-collision-guard';return false;}
- }else{
-  const previous=ud.navigationVector,blend=previous?1-Math.exp(-fd*4.2):1;
-  let vx=previous?previous.x+(chosen.x-previous.x)*blend:chosen.x;
-  let vz=previous?previous.z+(chosen.z-previous.z)*blend:chosen.z;
-  const len=Math.hypot(vx,vz)||1;vx/=len;vz/=len;
-  const move=cameraCollisionSlide(actor,vx*chosen.length,vz*chosen.length);
-  moveX=move.x;moveZ=move.z;
-  if(Math.hypot(moveX,moveZ)<.0001){moveX=chosen.x*chosen.length;moveZ=chosen.z*chosen.length;}
- }
- const moveLength=Math.hypot(moveX,moveZ);if(moveLength<.0001)return false;
- const actualX=moveX/moveLength,actualZ=moveZ/moveLength;
- ud.navigationVector={x:actualX,z:actualZ};ud.steeringVector={x:actualX,z:actualZ};
- ud.nezukoFovDirectionLock=null;ud.nezukoFovSteeringHold=null;ud.screenLaneOffset=0;
- p.x+=moveX;p.z+=moveZ;
- const yaw=Math.atan2(actualX,actualZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
- actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+THREE.MathUtils.clamp(Math.abs(delta)/Math.PI,0,1)*5.2)*fd,(3.4+THREE.MathUtils.clamp(Math.abs(delta)/Math.PI,0,1)*5.2)*fd);
- ud.navigationMode=visibleCount>0&&timer>0?'perspective-object-count-lock':'direct-trail-chase';
- return true;
+ const desired=Math.atan2(dx,dz),look=Math.min(3.4,Math.max(1.8,distance)),step=Math.min(speed*fd,distance),camera=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
+ camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.05,p.z);
+ const clearAt=yaw=>nezukoTrailSegmentClear(actor,p.x,p.z,p.x+Math.sin(yaw)*look,p.z+Math.cos(yaw)*look,.48);
+ let scanYaw=Number.isFinite(ud.clearSpaceScanYaw)?ud.clearSpaceScanYaw:desired;
+ if(clearAt(desired)){scanYaw=desired;ud.clearSpaceScanning=false;}
+ else if(!clearAt(scanYaw)){ud.clearSpaceScanning=true;scanYaw+=fd*5.2;if(scanYaw-desired>Math.PI*2)scanYaw=desired;for(let i=0;i<3&&!clearAt(scanYaw);i++)scanYaw+=fd*5.2;}
+ camera.rotation.set(-.08,scanYaw+Math.PI,0,'YXZ');camera.updateProjectionMatrix();camera.updateMatrixWorld(true);ud.clearSpaceScanYaw=scanYaw;
+ if(!clearAt(scanYaw)){ud.navigationMode='camera-looking-for-clear-space';return false;}
+ const vx=Math.sin(scanYaw),vz=Math.cos(scanYaw),move=cameraCollisionSlide(actor,vx*step,vz*step);
+ if(Math.hypot(move.x,move.z)<.0001){ud.clearSpaceScanning=true;ud.clearSpaceScanYaw=scanYaw+fd*5.2;ud.navigationMode='camera-looking-for-clear-space';return false;}
+ p.x+=move.x;p.z+=move.z;const len=Math.hypot(move.x,move.z)||1,actualX=move.x/len,actualZ=move.z/len;
+ ud.navigationVector={x:actualX,z:actualZ};ud.steeringVector={x:actualX,z:actualZ};const yaw=Math.atan2(actualX,actualZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
+ actor.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*fd,5.2*fd);ud.navigationMode=ud.clearSpaceScanning?'perspective-camera-clear-space-scan':'direct-camera-chase';return true;
 }
 
 function brakeNezukoVelocity(actor,dt){
