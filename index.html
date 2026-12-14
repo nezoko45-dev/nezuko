@@ -282,42 +282,6 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   if(zClear)return {x:0,z:dz};
   return {x:0,z:0};
  }
- function nezukoRaycastEdgeWaypoint(actor,tx,tz,radius=.42){
- const p=actor.position,dx=tx-p.x,dz=tz-p.z,len=Math.hypot(dx,dz);if(len<.001)return null;
- let blocker=null,first=Infinity;
- for(const group of city.children)for(const object of group.children){
-  const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;
-  const minX=b.min.x-radius,maxX=b.max.x+radius,minZ=b.min.z-radius,maxZ=b.max.z+radius;let lo=0,hi=1;
-  for(const [o,d,mn,mx] of [[p.x,dx,minX,maxX],[p.z,dz,minZ,maxZ]]){
-   if(Math.abs(d)<1e-9){if(o<mn||o>mx){lo=Infinity;break}}
-   else{let a=(mn-o)/d,c=(mx-o)/d;if(a>c)[a,c]=[c,a];lo=Math.max(lo,a);hi=Math.min(hi,c);if(hi<lo)break}
-  }
-  if(lo<=hi&&hi>=0&&lo<first){first=Math.max(0,lo);blocker={minX,maxX,minZ,maxZ}}
- }
- if(!blocker)return null;
- const x0=blocker.minX-.16,x1=blocker.maxX+.16,z0=blocker.minZ-.16,z1=blocker.maxZ+.16,perimeter=2*(x1-x0+z1-z0),count=Math.max(20,Math.ceil(perimeter/.28)),candidates=[];
- const clearSegment=(ax,az,bx,bz)=>{const n=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/.12));for(let i=1;i<=n;i++){const t=i/n;if(!cameraMoveClear(actor,ax+(bx-ax)*t,az+(bz-az)*t,radius))return false}return true};
- for(let i=0;i<count;i++){let q=i/count*perimeter,x,z;if(q<2*(x1-x0)){x=x0+q/2;z=z0}else if((q-=2*(x1-x0))<2*(z1-z0)){x=x1;z=z0+q/2}else if((q-=2*(z1-z0))<2*(x1-x0)){x=x1-q/2;z=z1}else{q-=2*(x1-x0);x=x0;z=z1-q/2}
-  if(!cameraMoveClear(actor,x,z,radius)||!clearSegment(p.x,p.z,x,z))continue;
-  const travel=Math.hypot(x-p.x,z-p.z),remain=Math.hypot(tx-x,tz-z),progress=((x-p.x)*dx+(z-p.z)*dz)/(len||1);
-  if(actor.userData?.raycastVisited?.some(v=>Math.hypot(v.x-x,v.z-z)<.5))continue;
-  candidates.push({x,z,score:travel+remain-progress*.12});
- }
- candidates.sort((a,b)=>a.score-b.score);const best=candidates[0]||null;
- if(best){const ud=actor.userData||(actor.userData={});ud.raycastVisited||(ud.raycastVisited=[]);ud.raycastVisited.push({x:best.x,z:best.z});if(ud.raycastVisited.length>8)ud.raycastVisited.shift()}
- return best;
-}
-function nezukoMainRayClear(actor,yaw,distance,radius=.42){
- const ud=actor.userData||(actor.userData={}),ray=ud.mainNavigationRaycaster||(ud.mainNavigationRaycaster=new THREE.Raycaster());
- const p=actor.position,dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),right=new THREE.Vector3(dir.z,0,-dir.x);
- const base=new THREE.Vector3(p.x,p.y+.85,p.z),targets=city.children;
- for(const offset of [-radius*.7,0,radius*.7]){
-  const origin=base.clone().addScaledVector(right,offset);ray.set(origin,dir);ray.near=.04;ray.far=distance;
-  const hits=ray.intersectObjects(targets,true);
-  if(hits.some(hit=>{const b=hit.object?.userData?.navBox;return b&&hit.point.y>=p.y+.05&&hit.point.y<=p.y+2.2;}))return false;
- }
- return true;
-}
 function nezukoTrailSegmentClear(actor,ax,az,bx,bz,radius=.48){
  const length=Math.hypot(bx-ax,bz-az),steps=Math.max(1,Math.ceil(length/.18));
  for(let i=1;i<=steps;i++){const t=i/steps;if(!cameraMoveClear(actor,ax+(bx-ax)*t,az+(bz-az)*t,radius))return false;}return true;
@@ -377,7 +341,6 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  else if(visibleCount>last){timer+=visibleCount-last;last=visibleCount;}
  ud.mainSteeringLastCount=last;ud.mainSteeringTimer=timer;ud.perspectiveObjectCount=visibleCount;
  const canMove=yaw=>{
-  if(mainChaser&&!nezukoMainRayClear(actor,yaw,Math.max(step*2.5,1.2)))return null;
   const raw={x:Math.sin(yaw)*step,z:Math.cos(yaw)*step};
   if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+raw.x,p.z+raw.z))return null;
   return {x:Math.sin(yaw),z:Math.cos(yaw),length:step};
@@ -385,7 +348,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  let chosen=null;
  if(visibleCount>0&&timer>0&&Number.isFinite(ud.mainSteeringLockedYaw)){
   chosen=canMove(ud.mainSteeringLockedYaw);
-  if(!chosen){ud.mainSteeringLockedYaw=null;ud.mainSteeringMode='ray-blocked-reselect';}
+  if(!chosen){ud.mainSteeringLockedYaw=null;ud.mainSteeringMode='collision-blocked-reselect';}
  }
  if(!chosen){
   chosen=canMove(targetYaw);
@@ -398,11 +361,11 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
     if(score>bestScore){bestScore=score;best={...candidate,yaw};}
    }
    chosen=best;
-   if(chosen)ud.mainSteeringMode='raycast-detour';
+   if(chosen)ud.mainSteeringMode='collision-detour';
   }else ud.mainSteeringMode='direct-chase';
-  if(chosen&&visibleCount>0&&timer>0){ud.mainSteeringLockedYaw=chosen.yaw??Math.atan2(chosen.x,chosen.z);ud.mainSteeringMode='locked-ray-detour';}
+  if(chosen&&visibleCount>0&&timer>0){ud.mainSteeringLockedYaw=chosen.yaw??Math.atan2(chosen.x,chosen.z);ud.mainSteeringMode='locked-collision-detour';}
  }
- if(!chosen){ud.navigationMode='raycast-no-safe-step';return false;}
+ if(!chosen){ud.navigationMode='no-safe-collision-step';return false;}
  let moveX,moveZ;
  if(mainChaser){
   moveX=chosen.x*chosen.length;moveZ=chosen.z*chosen.length;
@@ -423,7 +386,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  p.x+=moveX;p.z+=moveZ;
  const yaw=Math.atan2(actualX,actualZ),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
  actor.rotation.y+=THREE.MathUtils.clamp(delta,-(3.4+THREE.MathUtils.clamp(Math.abs(delta)/Math.PI,0,1)*5.2)*fd,(3.4+THREE.MathUtils.clamp(Math.abs(delta)/Math.PI,0,1)*5.2)*fd);
- ud.navigationMode=visibleCount>0&&timer>0?'perspective-object-count-raycast-lock':'direct-ray-chase';
+ ud.navigationMode=visibleCount>0&&timer>0?'perspective-object-count-lock':'direct-trail-chase';
  return true;
 }
 
