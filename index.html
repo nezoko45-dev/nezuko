@@ -332,6 +332,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  let wp=ud.cameraTrail[ti]||{x:tx,z:tz};
  if(!nezukoTrailSegmentClear(actor,p.x,p.z,wp.x,wp.z)){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;wp=ud.cameraTrail[0]||{x:tx,z:tz};}
  updateNezukoTrailMonitor(actor);
+  if(!ud.cameraTrailDrawn){ud.cameraTrailDrawn=true;ud.navigationMode='drawing-camera-trail';return false;}
  const scan=scanNezukoCamera(actor,tx,tz),visible=scan.visibleObjects||[];
  const mainChaser=!!ud.mainChaser,visibleCount=mainChaser?visible.length:0;
  const targetYaw=Math.atan2(wp.x-p.x,wp.z-p.z),step=Math.min(speed*fd,Math.hypot(wp.x-p.x,wp.z-p.z),1.05);
