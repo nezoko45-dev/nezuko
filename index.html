@@ -326,13 +326,13 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  }stuck.x=p.x;stuck.z=p.z;stuck.time=0;}}
  if(distance<.15){ud.navigationMode='target-reached';return false;}
  const sameTrail=ud.cameraTrailGoal&&Math.hypot(ud.cameraTrailGoal.x-tx,ud.cameraTrailGoal.z-tz)<1.1;
- if(!sameTrail||!ud.cameraTrail?.length||ud.cameraTrailRefresh<=0){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;ud.cameraTrailGoal={x:tx,z:tz};ud.cameraTrailRefresh=.2;ud.cameraTrailDrawn=false;}
+ if(!sameTrail||!ud.cameraTrail?.length||ud.cameraTrailRefresh<=0){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;ud.cameraTrailGoal={x:tx,z:tz};ud.cameraTrailRefresh=.2;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;}
  ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-fd);
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.58)ti++;ud.cameraTrailIndex=ti;
  let wp=ud.cameraTrail[ti]||{x:tx,z:tz};
  if(!nezukoTrailSegmentClear(actor,p.x,p.z,wp.x,wp.z)){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;wp=ud.cameraTrail[0]||{x:tx,z:tz};}
  updateNezukoTrailMonitor(actor);
-  if(!ud.cameraTrailDrawn){ud.cameraTrailDrawn=true;ud.navigationMode='drawing-camera-trail';return false;}
+  if(!ud.cameraTrailDrawn){ud.cameraTrailReadyAt=ud.cameraTrailReadyAt||performance.now()+700;if(performance.now()<ud.cameraTrailReadyAt){ud.navigationMode='drawing-camera-trail';return false;}ud.cameraTrailDrawn=true;}
  const scan=scanNezukoCamera(actor,tx,tz),visible=scan.visibleObjects||[];
  const mainChaser=!!ud.mainChaser,visibleCount=mainChaser?visible.length:0;
  const targetYaw=Math.atan2(wp.x-p.x,wp.z-p.z),step=Math.min(speed*fd,Math.hypot(wp.x-p.x,wp.z-p.z),1.05);
