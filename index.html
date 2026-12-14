@@ -326,7 +326,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt){
  }stuck.x=p.x;stuck.z=p.z;stuck.time=0;}}
  if(distance<.15){ud.navigationMode='target-reached';return false;}
  const sameTrail=ud.cameraTrailGoal&&Math.hypot(ud.cameraTrailGoal.x-tx,ud.cameraTrailGoal.z-tz)<1.1;
- if(!ud.cameraTrail?.length||(ud.cameraTrailDrawn&&(!sameTrail||ud.cameraTrailRefresh<=0))){const wasDrawn=!!ud.cameraTrailDrawn;ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;ud.cameraTrailGoal={x:tx,z:tz};ud.cameraTrailRefresh=.2;ud.cameraTrailDrawn=wasDrawn;ud.cameraTrailReadyAt=0;}
+ if(!ud.cameraTrail?.length||(ud.cameraTrailDrawn&&!sameTrail)){ud.cameraTrail=buildNezukoCameraTrail(actor,tx,tz);ud.cameraTrailIndex=0;ud.cameraTrailGoal={x:tx,z:tz};ud.cameraTrailRefresh=.2;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;}
  ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-fd);
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.58)ti++;ud.cameraTrailIndex=ti;
  let wp=ud.cameraTrail[ti]||{x:tx,z:tz};
