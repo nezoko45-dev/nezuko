@@ -398,11 +398,32 @@ function brakeNezukoVelocity(actor,dt){
   ud.candidateRay=null;
   ud.steeringVector=null;
  }
+function nezukoVisibleObstacleRingYaw(actor,target,goalYaw){
+ const p=actor.position,cam=actor.userData.candidateCamera||(actor.userData.candidateCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
+ cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;cam.position.set(p.x,p.y+1.25,p.z);cam.rotation.set(-.08,goalYaw+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+ const projected=new THREE.Vector3(),candidates=[];let bestYaw=goalYaw,bestScore=Infinity;
+ for(const group of city.children)for(const object of group.children){
+  const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;
+  projected.set((b.min.x+b.max.x)*.5,(b.min.y+b.max.y)*.5,(b.min.z+b.max.z)*.5).project(cam);
+  if(projected.z < -1 || projected.z > 1 || Math.abs(projected.x)>1 || Math.abs(projected.y)>1)continue;
+  const cx=(b.min.x+b.max.x)*.5,cz=(b.min.z+b.max.z)*.5,rx=(b.max.x-b.min.x)*.5+.72,rz=(b.max.z-b.min.z)*.5+.72;
+  for(let i=0;i<8;i++){const a=i*Math.PI/4,x=cx+Math.cos(a)*rx,z=cz+Math.sin(a)*rz;
+   let clear=true;const steps=Math.max(2,Math.ceil(Math.hypot(x-p.x,z-p.z)/.45));
+   for(let j=1;j<=steps&&clear;j++){const t=j/steps,sx=p.x+(x-p.x)*t,sz=p.z+(z-p.z)*t;
+    for(const g of city.children)for(const o of g.children){const q=o.userData.navBox;if(q&&q.max.y>.1&&sx>=q.min.x-.55&&sx<=q.max.x+.55&&sz>=q.min.z-.55&&sz<=q.max.z+.55){clear=false;break;}}
+   }
+   if(!clear)continue;
+   const yaw=Math.atan2(x-p.x,z-p.z),tail=Math.hypot(target.x-x,target.z-z),head=Math.hypot(x-p.x,z-p.z),turn=Math.atan2(Math.sin(yaw-goalYaw),Math.cos(yaw-goalYaw));
+   const score=head+tail*1.08+turn*turn*.2;if(score<bestScore){bestScore=score;bestYaw=yaw;}
+  }
+ }
+ return bestYaw;
+}
  function curvedSteer(actor,target,speed,dt){
  const p=actor.position,ud=actor.userData||(actor.userData={});
  const dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<.01)return;
- const targetYaw=Math.atan2(dx,dz),heading=Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;
+ const targetYaw=nezukoVisibleObstacleRingYaw(actor,target,Math.atan2(dx,dz)),heading=Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;
  const camera=ud.screenSteeringCamera||(ud.screenSteeringCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
  camera.aspect=1.5;camera.fov=76;camera.near=.1;camera.far=40;
  camera.position.set(p.x,p.y+1.25,p.z);camera.rotation.set(-.08,heading+Math.PI,0,'YXZ');
