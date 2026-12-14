@@ -185,77 +185,51 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   const ud=obj.userData||(obj.userData={}),p=obj.position,frameDt=Math.max(0,Math.min(dt,.05));
   if(frameDt<=0||speed<=0)return false;
-  const dx=tx-p.x,dz=tz-p.z,d2=dx*dx+dz*dz,distance=Math.sqrt(d2);
-  if(distance<.02)return false;
-  const segmentHitsBox=(x1,z1,x2,z2,b)=>{
-   const vx=x2-x1,vz=z2-z1;let lo=0,hi=1;
-   for(const [origin,delta,min,max] of [[x1,vx,b.min.x,b.max.x],[z1,vz,b.min.z,b.max.z]]){
-    if(Math.abs(delta)<1e-8){if(origin<min||origin>max)return false;continue}
-    let a=(min-origin)/delta,c=(max-origin)/delta;if(a>c){const t=a;a=c;c=t}
-    lo=Math.max(lo,a);hi=Math.min(hi,c);if(lo>hi)return false;
-   }
-   return hi>0.015&&lo<.985;
-  };
-  let chosen=null,bestAlong=Infinity;
+  const dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);if(distance<.02)return false;
+  const cam=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
+  cam.aspect=16/9;cam.fov=80;cam.near=.1;cam.far=55;cam.position.set(p.x,p.y+2.05,p.z);
+  cam.rotation.set(-.08,Math.atan2(dx,dz)+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+  const projected=new THREE.Vector3(),obstacles=[];
   for(const group of city.children)for(const obstacle of group.children){
    const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
    const cx=(b.min.x+b.max.x)*.5,cz=(b.min.z+b.max.z)*.5;
-   const t=Math.max(0,Math.min(1,((cx-p.x)*dx+(cz-p.z)*dz)/(d2||1)));
-   const qx=p.x+dx*t,qz=p.z+dz*t,ex=(b.max.x-b.min.x)*.5+1.4,ez=(b.max.z-b.min.z)*.5+1.4;
-   const gap=Math.hypot(Math.max(0,Math.abs(cx-qx)-ex),Math.max(0,Math.abs(cz-qz)-ez));
-   if(t>.025&&t<.98&&gap<1.25&&t<bestAlong){bestAlong=t;chosen={b,cx,cz,ex,ez}}
+   projected.set(cx,(b.min.y+b.max.y)*.5,cz).project(cam);
+   if(projected.z < -1||projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1)continue;
+   obstacles.push({b,cx,cz,rx:(b.max.x-b.min.x)*.5+.72,rz:(b.max.z-b.min.z)*.5+.72});
   }
-  let waypoint={x:tx,z:tz};
-  ud.candidatePositions=[];ud.clearCandidatePositions=[];
-  if(chosen){
-   const ring=[],n=17,left=chosen.cx-chosen.ex,right=chosen.cx+chosen.ex,back=chosen.cz-chosen.ez,front=chosen.cz+chosen.ez;
-   for(let i=0;i<n;i++){const t=i/(n-1);ring.push({x:left+(right-left)*t,z:back})}
-   for(let i=1;i<n;i++){const t=i/(n-1);ring.push({x:right,z:back+(front-back)*t})}
-   for(let i=1;i<n;i++){const t=i/(n-1);ring.push({x:right-(right-left)*t,z:front})}
-   for(let i=1;i<n-1;i++){const t=i/(n-1);ring.push({x:left,z:front-(front-back)*t})}
-   ud.candidatePositions=ring.map(q=>({x:q.x,z:q.z}));
-   // Cast a candidate ray from Nezuko to every nearby perimeter point.
-   let losBlocked=false;
-   const obstacles=[];
-   for(const group of city.children)for(const obstacle of group.children){
-    const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
-    obstacles.push(b);
-    if(segmentHitsBox(p.x,p.z,tx,tz,b))losBlocked=true;
-   }
-   ud.losBlocked=losBlocked;
-   ud.candidateRayCandidates=ring.map(q=>{
+  const candidates=[];ud.candidatePositions=[];ud.candidateRayCandidates=[];
+  for(const o of obstacles){
+   // Sixteen evenly distributed perimeter candidates around EVERY camera-visible object.
+   for(let i=0;i<16;i++){
+    const a=i*Math.PI/8,x=o.cx+Math.cos(a)*o.rx,z=o.cz+Math.sin(a)*o.rz;
+    ud.candidatePositions.push({x,z});
     let clear=true;
-    for(const b of obstacles){if(segmentHitsBox(p.x,p.z,q.x,q.z,b)){clear=false;break}}
-    return {x:q.x,z:q.z,clear,targetDistance:Math.hypot(tx-q.x,tz-q.z),rayLength:Math.hypot(q.x-p.x,q.z-p.z)};
-   });
-   const clearRays=ud.candidateRayCandidates.filter(q=>q.clear);
-   clearRays.sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
-   if(losBlocked){
-    const pick=clearRays[0];
-    if(pick){ud.singleCandidate={x:pick.x,z:pick.z};ud.singleCandidateObstacle=chosen.b;waypoint=ud.singleCandidate;}
-    else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;waypoint={x:p.x,z:p.z};}
-   }else{ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
-  }else{
-   ud.singleCandidate=null;ud.singleCandidateObstacle=null;
-   ud.fpeCandidateChain=null;ud.fpeCandidateIndex=0;ud.fpeCandidateObstacle=null;
+    for(const other of city.children)for(const mesh of other.children){
+     const b=mesh.userData.navBox;if(!b||b.max.y<=.1)continue;
+     if(x>=b.min.x-.48&&x<=b.max.x+.48&&z>=b.min.z-.48&&z<=b.max.z+.48){clear=false;break}
+    }
+    const rayClear=segmentClear(p.x,p.z,x,z);
+    const ok=clear&&rayClear;
+    const q={x,z,clear:ok,targetDistance:Math.hypot(tx-x,tz-z),rayLength:Math.hypot(x-p.x,z-p.z)};
+    candidates.push(q);ud.candidateRayCandidates.push(q);
+   }
   }
+  const ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
+  let waypoint={x:tx,z:tz};
+  const directClear=segmentClear(p.x,p.z,tx,tz);
+  if(!directClear){const pick=ranked[0];if(pick)waypoint={x:pick.x,z:pick.z};else waypoint={x:p.x,z:p.z}}
   ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
-  // Candidate-ray navigation: move directly along the ray to the selected perimeter candidate.
-  const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);
-  if(wd<.02){
-   if(ud.singleCandidate){ud.singleCandidate=null;ud.singleCandidateObstacle=null;}
-   return false;
-  }
-  const rayX=wx/wd,rayZ=wz/wd;
-  ud.steeringVector=null;
+  const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);if(wd<.02)return false;
+  const rayX=wx/wd,rayZ=wz/wd,step=Math.min(speed*frameDt,wd);
+  // Validate each incremental step with the existing map collision check.
+  const nx=p.x+rayX*step,nz=p.z+rayZ*step;
+  if(!segmentClear(p.x,p.z,nx,nz))return false;
   ud.candidateRay={originX:p.x,originZ:p.z,directionX:rayX,directionZ:rayZ,length:wd,endX:waypoint.x,endZ:waypoint.z};
-  const step=Math.min(speed*frameDt,wd);
-  p.x+=rayX*step;p.z+=rayZ*step;
+  p.x=nx;p.z=nz;
   const yaw=Math.atan2(rayX,rayZ),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
   obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*frameDt,5.2*frameDt);
   return true;
  }
-
  // Nezuko steers from the depth image produced by her own PerspectiveCamera.
  // The camera samples visible scene depth in screen-space sectors; no rays or candidate points are used.
  function cameraMoveClear(actor,x,z,radius=.42){
