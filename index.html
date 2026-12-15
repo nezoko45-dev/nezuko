@@ -353,12 +353,24 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
    if(score>best){best=score;vx=x;vz=z}
   }
  }
- // Hold the first safe steering direction for exactly as long as projected objects remain visible.
- if(projected.length){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=Math.atan2(vx,vz);const locked=ud.cameraObjectDirectionLockYaw;vx=Math.sin(locked);vz=Math.cos(locked)}else{ud.cameraObjectDirectionLockYaw=null}
+ // Hold the camera-selected direction while obstacles remain visible, but let collision checks bend it safely.
+ if(projected.length){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=Math.atan2(vx,vz);const locked=ud.cameraObjectDirectionLockYaw;vx=Math.sin(locked);vz=Math.cos(locked)}else ud.cameraObjectDirectionLockYaw=null;
  camera.updateMatrixWorld(true);
- const step=Math.min(speed*fd,distance),move=cameraCollisionSlide(actor,vx*step,vz*step);
- if(Math.hypot(move.x,move.z)<.0001){ud.navigationMode='full-screen-step-blocked';return false}
- p.x+=move.x;p.z+=move.z;const len=Math.hypot(move.x,move.z)||1;vx=move.x/len;vz=move.z/len;
+ const step=Math.min(speed*fd,distance),baseYaw=Math.atan2(vx,vz);
+ const offsets=[0,.22,-.22,.48,-.48,.78,-.78,1.12,-1.12,1.57,-1.57,2.05,-2.05,2.62,-2.62,Math.PI];
+ let moveX=0,moveZ=0,moveYaw=baseYaw,moveStep=0,moved=false;
+ for(const scale of [1,.7,.4,.2,.1]){
+  const attempt=step*scale;
+  for(const off of offsets){
+   const yaw=baseYaw+off,dxMove=Math.sin(yaw)*attempt,dzMove=Math.cos(yaw)*attempt;
+   if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+dxMove,p.z+dzMove,.48))continue;
+   moveX=dxMove;moveZ=dzMove;moveYaw=yaw;moveStep=attempt;moved=true;break;
+  }
+  if(moved)break;
+ }
+ if(!moved){ud.navigationMode='full-screen-no-safe-step';return false}
+ p.x+=moveX;p.z+=moveZ;vx=moveX/(moveStep||1);vz=moveZ/(moveStep||1);
+ if(projected.length)ud.cameraObjectDirectionLockYaw=moveYaw;
  const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));actor.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*fd,5.2*fd);
  ud.navigationVector={x:vx,z:vz};ud.steeringVector={x:vx,z:vz};ud.navigationMode=projected.length?'full-screen-empty-space':'direct-camera-chase';
  camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
