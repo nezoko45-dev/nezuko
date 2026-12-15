@@ -321,7 +321,9 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
  const camera=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
  camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.05,p.z);
  const desired=Math.atan2(dx,dz);if(!ud.agentMouseLook)ud.agentMouseLook={yaw:desired+Math.PI,pitch:-.08};
- smoothAgentMouseLook(camera,ud,{x:tx,y:p.y+.8,z:tz},fd,desired+Math.PI);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
+ // Sensor camera independently tracks the nearest wall while the body keeps its own heading.
+ let nearestWall=null,nearestWallD=Infinity;for(const group of city.children)for(const object of group.children){const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;const wx=(b.min.x+b.max.x)*.5,wz=(b.min.z+b.max.z)*.5,d=(wx-p.x)**2+(wz-p.z)**2;if(d>0.04&&d<nearestWallD){nearestWallD=d;nearestWall={x:wx,y:p.y+.8,z:wz}}}if(nearestWall)smoothAgentMouseLook(camera,ud,nearestWall,fd,desired+Math.PI);
+ camera.updateProjectionMatrix();camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
  const projected=[],wallBoxes=[];
  for(const group of city.children)for(const object of group.children){
   const box=object.userData.navBox;if(!box||box.max.y<=.1)continue;
@@ -351,17 +353,15 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
    if(score>best){best=score;vx=x;vz=z}
   }
  }
- // Turn the perspective camera toward the clearest screen-space direction first;
- // movement is then taken from the camera's actual forward vector.
- smoothAgentMouseLook(camera,ud,{x:p.x+vx*5,y:p.y+.8,z:p.z+vz*5},fd,Math.atan2(vx,vz)+Math.PI);
- camera.updateMatrixWorld(true);const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);cameraForward.y=0;cameraForward.normalize();
- vx=cameraForward.x;vz=cameraForward.z;
+ // Hold the first safe steering direction for exactly as long as projected objects remain visible.
+ if(projected.length){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=Math.atan2(vx,vz);const locked=ud.cameraObjectDirectionLockYaw;vx=Math.sin(locked);vz=Math.cos(locked)}else{ud.cameraObjectDirectionLockYaw=null}
+ camera.updateMatrixWorld(true);
  const step=Math.min(speed*fd,distance),move=cameraCollisionSlide(actor,vx*step,vz*step);
  if(Math.hypot(move.x,move.z)<.0001){ud.navigationMode='full-screen-step-blocked';return false}
  p.x+=move.x;p.z+=move.z;const len=Math.hypot(move.x,move.z)||1;vx=move.x/len;vz=move.z/len;
  const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));actor.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*fd,5.2*fd);
  ud.navigationVector={x:vx,z:vz};ud.steeringVector={x:vx,z:vz};ud.navigationMode=projected.length?'full-screen-empty-space':'direct-camera-chase';
- const look={x:p.x+vx*5,y:p.y+.8,z:p.z+vz*5};smoothAgentMouseLook(camera,ud,look,fd,yaw+Math.PI);camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
+ camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
  return true;
 }
 function brakeNezukoVelocity(actor,dt){
