@@ -331,6 +331,11 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
    if(score>best){best=score;vx=x;vz=z}
   }
  }
+ // Turn the perspective camera toward the clearest screen-space direction first;
+ // movement is then taken from the camera's actual forward vector.
+ smoothAgentMouseLook(camera,ud,{x:p.x+vx*5,y:p.y+.8,z:p.z+vz*5},fd,Math.atan2(vx,vz)+Math.PI);
+ camera.updateMatrixWorld(true);const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);cameraForward.y=0;cameraForward.normalize();
+ vx=cameraForward.x;vz=cameraForward.z;
  const step=Math.min(speed*fd,distance),move=cameraCollisionSlide(actor,vx*step,vz*step);
  if(Math.hypot(move.x,move.z)<.0001){ud.navigationMode='full-screen-step-blocked';return false}
  p.x+=move.x;p.z+=move.z;const len=Math.hypot(move.x,move.z)||1;vx=move.x/len;vz=move.z/len;
@@ -406,7 +411,10 @@ function nezukoVisibleObstacleRingYaw(actor,target,goalYaw){
   const score=Math.abs(t)*arcWidth*2.4+obstacleCost-clearance*.035;
   if(score<bestScore){bestScore=score;bestYaw=yaw}
  }
- const vx=Math.sin(bestYaw),vz=Math.cos(bestYaw),step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-.8));
+ let vx=Math.sin(bestYaw),vz=Math.cos(bestYaw);
+ smoothAgentMouseLook(camera,ud,{x:p.x+vx*5,y:p.y+.8,z:p.z+vz*5},dt,bestYaw+Math.PI);
+ camera.updateMatrixWorld(true);const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);cameraForward.y=0;cameraForward.normalize();vx=cameraForward.x;vz=cameraForward.z;
+ const step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-.8));
  if(step<=.0001)return;
  const moved=cameraCollisionSlide(actor,vx*step,vz*step);
  const length=Math.hypot(moved.x,moved.z);
