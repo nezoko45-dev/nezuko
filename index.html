@@ -281,13 +281,26 @@ function updateNezukoTrailMonitor(actor){
  for(const g of city.children)for(const o of g.children){const b=o.userData.navBox;if(!b||Math.abs((b.min.x+b.max.x)*.5-p.x)>16||Math.abs((b.min.z+b.max.z)*.5-p.z)>16)continue;ctx.fillStyle='#596873';ctx.fillRect(sx(b.min.x),sy(b.min.z),(b.max.x-b.min.x)*scale,(b.max.z-b.min.z)*scale);}
  const trail=actor.userData.cameraTrail||[];ctx.strokeStyle='#35f2ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(125,90);for(const q of trail)ctx.lineTo(sx(q.x),sy(q.z));ctx.stroke();ctx.fillStyle='white';ctx.beginPath();ctx.arc(125,90,4,0,7);ctx.fill();ctx.fillStyle='#35f2ff';ctx.font='10px sans-serif';ctx.fillText('TOP-DOWN CAMERA · TRAIL',7,13);
 }
+
+function smoothAgentMouseLook(cam,ud,point,dt,initialYaw){
+ const state=ud.agentMouseLook||(ud.agentMouseLook={yaw:Number.isFinite(cam.rotation.y)?cam.rotation.y:initialYaw,pitch:Number.isFinite(cam.rotation.x)?cam.rotation.x:-.08});
+ const dx=point.x-cam.position.x,dz=point.z-cam.position.z,dy=point.y-cam.position.y;
+ const targetYaw=Math.atan2(dx,dz)+Math.PI,targetPitch=Math.atan2(dy,Math.max(.001,Math.hypot(dx,dz)));
+ const blend=1-Math.exp(-Math.max(0,dt)*6.5);
+ const yawDelta=Math.atan2(Math.sin(targetYaw-state.yaw),Math.cos(targetYaw-state.yaw));
+ state.yaw+=yawDelta*blend;state.pitch+=(THREE.MathUtils.clamp(targetPitch,-.72,.52)-state.pitch)*blend;
+ cam.rotation.order='YXZ';cam.rotation.set(state.pitch,state.yaw,0,'YXZ');
+ const remainingYaw=Math.abs(Math.atan2(Math.sin(targetYaw-state.yaw),Math.cos(targetYaw-state.yaw)));
+ return remainingYaw<.075&&Math.abs(targetPitch-state.pitch)<.065;
+}
+
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
  const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05));if(fd<=0||speed<=0)return false;
  const p=actor.position,dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz),recovery=ud.nezukoCollisionBypassRecovery;
  if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0}}ud.navigationMode='stuck-recovery-backup';return true}
  if(distance<.15){ud.navigationMode='target-reached';ud.nezukoCandidateWaypoint=null;return false}
  const desired=Math.atan2(dx,dz),step=Math.min(speed*fd,distance),camera=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
- camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.05,p.z);camera.rotation.set(-.08,desired+Math.PI,0,'YXZ');camera.updateProjectionMatrix();camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
+ camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.05,p.z);if(!ud.agentMouseLook)ud.agentMouseLook={yaw:desired+Math.PI,pitch:-.08};smoothAgentMouseLook(camera,ud,{x:tx,y:p.y+.8,z:tz},fd,desired+Math.PI);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
  const direct=nezukoTrailSegmentClear(actor,p.x,p.z,tx,tz,.48);
  let waypoint=ud.nezukoCandidateWaypoint;
  if(waypoint&&Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.8){ud.nezukoCandidateWaypoint=null;waypoint=null}
@@ -312,9 +325,9 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
  const scan=ud.nezukoCandidateScan;
  if(!direct&&!waypoint&&scan){
   if(scan.index<scan.items.length){
-   const candidate=scan.items[scan.index];camera.lookAt(candidate.x,p.y+.8,candidate.z);camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
+   const candidate=scan.items[scan.index],aligned=smoothAgentMouseLook(camera,ud,{x:candidate.x,y:p.y+.8,z:candidate.z},fd,desired+Math.PI);camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
    const view=new THREE.Vector3(candidate.x,p.y+.8,candidate.z).project(camera);
-   scan.timer+=fd;if(scan.timer>=.12){if(view.z>=-1&&view.z<=1&&Math.abs(view.x)<=1.05&&Math.abs(view.y)<=1.05&&nezukoTrailSegmentClear(actor,p.x,p.z,candidate.x,candidate.z,.48)&&(!scan.best||candidate.score<scan.best.score))scan.best=candidate;scan.timer=0;scan.index++}
+   if(aligned){scan.timer+=fd;if(scan.timer>=.12){if(view.z>=-1&&view.z<=1&&Math.abs(view.x)<=1.05&&Math.abs(view.y)<=1.05&&nezukoTrailSegmentClear(actor,p.x,p.z,candidate.x,candidate.z,.48)&&(!scan.best||candidate.score<scan.best.score))scan.best=candidate;scan.timer=0;scan.index++}}
    ud.navigationMode='camera-scanning-object-candidates';return false;
   }
   if(scan.best){waypoint={x:scan.best.x,z:scan.best.z};ud.nezukoCandidateWaypoint=waypoint}
