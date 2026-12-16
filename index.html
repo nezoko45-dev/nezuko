@@ -234,8 +234,11 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }
   let ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
   ud.nezukoWorldSamplePositions||(ud.nezukoWorldSamplePositions=[]);
-  // Merge only newly detected positions; keep existing samples fixed until reached.
+  // Merge newly detected positions, then prune stored samples outside Nezuko's live perspective-camera view.
   for(const q of ranked)if(!ud.nezukoWorldSamplePositions.some(old=>Math.hypot(old.x-q.x,old.z-q.z)<.38))ud.nezukoWorldSamplePositions.push({x:q.x,z:q.z,targetDistance:q.targetDistance,rayLength:q.rayLength});
+  const sampleInCameraView=q=>{const v=new THREE.Vector3(q.x,p.y+.2,q.z).project(cam);return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=1&&Math.abs(v.y)<=1};
+  ud.nezukoWorldSamplePositions=ud.nezukoWorldSamplePositions.filter(sampleInCameraView);
+  if(ud.nezukoWorldSampleQueue)ud.nezukoWorldSampleQueue=ud.nezukoWorldSampleQueue.filter(sampleInCameraView);
   ud.candidatePositions=ud.nezukoWorldSamplePositions.map(q=>({x:q.x,z:q.z}));
   ranked=ud.nezukoWorldSamplePositions;
   const directClear=segmentClear(p.x,p.z,tx,tz);
