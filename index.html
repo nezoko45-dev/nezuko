@@ -233,8 +233,11 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    }
   }
   let ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
-  if(!ud.nezukoWorldSamplePositions?.length)ud.nezukoWorldSamplePositions=ranked.map(q=>({x:q.x,z:q.z,targetDistance:q.targetDistance,rayLength:q.rayLength}));
+  ud.nezukoWorldSamplePositions||(ud.nezukoWorldSamplePositions=[]);
+  // Merge only newly detected positions; keep existing samples fixed until reached.
+  for(const q of ranked)if(!ud.nezukoWorldSamplePositions.some(old=>Math.hypot(old.x-q.x,old.z-q.z)<.38))ud.nezukoWorldSamplePositions.push({x:q.x,z:q.z,targetDistance:q.targetDistance,rayLength:q.rayLength});
   ud.candidatePositions=ud.nezukoWorldSamplePositions.map(q=>({x:q.x,z:q.z}));
+  ranked=ud.nezukoWorldSamplePositions;
   const directClear=segmentClear(p.x,p.z,tx,tz);
   if(directClear){ud.nezukoWorldSampleQueue=[];}
   else{
