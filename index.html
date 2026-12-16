@@ -246,7 +246,11 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    const queue=ud.nezukoWorldSampleQueue;
    if(queue[0]&&Math.hypot(p.x-queue[0].x,p.z-queue[0].z)<.42){const done=queue.shift();ud.nezukoWorldSamplePositions=ud.nezukoWorldSamplePositions.filter(q=>Math.hypot(q.x-done.x,q.z-done.z)>.001);ud.candidatePositions=ud.nezukoWorldSamplePositions.map(q=>({x:q.x,z:q.z}));}
    if(queue[0]&&!segmentClear(p.x,p.z,queue[0].x,queue[0].z))queue.shift();
-   if(!queue.length)ud.nezukoWorldSampleQueue=ranked.map(q=>new THREE.Vector3(q.x,p.y,q.z));
+   if(!queue.length){
+   // Pick the nearest remaining world-space sample to Nezuko first.
+   ranked.sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z));
+   ud.nezukoWorldSampleQueue=ranked.map(q=>new THREE.Vector3(q.x,p.y,q.z));
+  }
   }
   const active=ud.nezukoWorldSampleQueue?.[0]||null;
   const waypoint=directClear?{x:tx,z:tz}:active?{x:active.x,z:active.z}:{x:p.x,z:p.z};
