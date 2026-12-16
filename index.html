@@ -233,9 +233,17 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    }
   }
   const ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
-  let waypoint={x:tx,z:tz};
   const directClear=segmentClear(p.x,p.z,tx,tz);
-  if(!directClear){const pick=ranked[0];if(pick)waypoint={x:pick.x,z:pick.z};else waypoint={x:p.x,z:p.z}}
+  if(directClear)ud.nezukoWorldSampleQueue=[];
+  else{
+   ud.nezukoWorldSampleQueue||(ud.nezukoWorldSampleQueue=[]);
+   const queue=ud.nezukoWorldSampleQueue;
+   if(queue[0]&&Math.hypot(p.x-queue[0].x,p.z-queue[0].z)<.42)queue.shift();
+   if(queue[0]&&!segmentClear(p.x,p.z,queue[0].x,queue[0].z))queue.shift();
+   if(!queue.length)ud.nezukoWorldSampleQueue=ranked.map(q=>new THREE.Vector3(q.x,p.y,q.z));
+  }
+  const active=ud.nezukoWorldSampleQueue?.[0]||null;
+  const waypoint=directClear?{x:tx,z:tz}:active?{x:active.x,z:active.z}:{x:p.x,z:p.z};
   ud.selectedCandidate={x:waypoint.x,z:waypoint.z};
   const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);if(wd<.02)return false;
   const rayX=wx/wd,rayZ=wz/wd,step=Math.min(speed*frameDt,wd);
@@ -317,6 +325,8 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
  if(fd<=0||speed<=0)return false;
  const recovery=ud.nezukoCollisionBypassRecovery;
  if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0}}ud.navigationMode='stuck-recovery-backup';return true}
+ const worldSampleMoved=followNezukoCandidateSteering(actor,tx,tz,speed,fd);
+ if(worldSampleMoved){ud.navigationMode='actual-world-sample-following';return true}
  const dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);if(distance<.15){ud.navigationMode='target-reached';return false}
  const camera=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
  camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.05,p.z);
