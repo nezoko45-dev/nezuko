@@ -234,10 +234,10 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }
   let ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
   const directClear=segmentClear(p.x,p.z,tx,tz);
-  if(directClear){ud.nezukoWorldSampleQueue=[];ud.nezukoWorldSamplePositions=[];}
+  if(directClear){ud.nezukoWorldSampleQueue=[];}
   else{
    ud.nezukoWorldSampleQueue||(ud.nezukoWorldSampleQueue=[]);
-   if(!ud.nezukoWorldSamplePositions?.length||!ud.nezukoWorldSampleQueue.length)ud.nezukoWorldSamplePositions=ranked.map(q=>({x:q.x,z:q.z,targetDistance:q.targetDistance,rayLength:q.rayLength}));
+   if(!ud.nezukoWorldSamplePositions?.length)ud.nezukoWorldSamplePositions=ranked.map(q=>({x:q.x,z:q.z,targetDistance:q.targetDistance,rayLength:q.rayLength}));
    ranked=ud.nezukoWorldSamplePositions;
    ud.candidatePositions=ranked.map(q=>({x:q.x,z:q.z}));
    const queue=ud.nezukoWorldSampleQueue;
