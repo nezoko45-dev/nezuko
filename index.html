@@ -511,7 +511,7 @@ function updateCandidateGizmo(actor,key='boss'){
  if(!group){group=new THREE.Group();scene.add(group);candidateGizmoObjects.set(key,group)}
  group.visible=showCandidateGizmos;
  if(!showCandidateGizmos)return;
- const points=actor?.userData?.candidatePositions||[];
+ const points=[...(actor?.userData?.candidatePositions||[]),...(actor?.userData?.nezukoWorldSampleQueue||[])];
  let dots=group.userData.dots;
  if(!dots){
   const geometry=new THREE.BufferGeometry(),material=new THREE.PointsMaterial({color:0xffbd55,size:.24,sizeAttenuation:true,depthTest:false});
