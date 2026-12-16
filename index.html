@@ -232,11 +232,14 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
     candidates.push(q);ud.candidateRayCandidates.push(q);
    }
   }
-  const ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
+  let ranked=candidates.filter(q=>q.clear).sort((a,b)=>a.targetDistance-b.targetDistance||a.rayLength-b.rayLength);
   const directClear=segmentClear(p.x,p.z,tx,tz);
-  if(directClear)ud.nezukoWorldSampleQueue=[];
+  if(directClear){ud.nezukoWorldSampleQueue=[];ud.nezukoWorldSamplePositions=[];}
   else{
    ud.nezukoWorldSampleQueue||(ud.nezukoWorldSampleQueue=[]);
+   if(!ud.nezukoWorldSamplePositions?.length||!ud.nezukoWorldSampleQueue.length)ud.nezukoWorldSamplePositions=ranked.map(q=>({x:q.x,z:q.z,targetDistance:q.targetDistance,rayLength:q.rayLength}));
+   ranked=ud.nezukoWorldSamplePositions;
+   ud.candidatePositions=ranked.map(q=>({x:q.x,z:q.z}));
    const queue=ud.nezukoWorldSampleQueue;
    if(queue[0]&&Math.hypot(p.x-queue[0].x,p.z-queue[0].z)<.42)queue.shift();
    if(queue[0]&&!segmentClear(p.x,p.z,queue[0].x,queue[0].z))queue.shift();
