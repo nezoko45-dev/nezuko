@@ -376,6 +376,16 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
    if(score>best){best=score;vx=x;vz=z}
   }
  }
+ // Continue along the camera-selected wall edge only while the direct
+ // target corridor is obstructed. The ray/AABB trace disappears at the wall end.
+ const directTargetClear=nezukoTrailSegmentClear(actor,p.x,p.z,tx,tz,.48);
+ if(!directTargetClear&&wallTraceYaw!==null){
+  const tangentX=Math.sin(wallTraceYaw),tangentZ=Math.cos(wallTraceYaw);
+  const probe=Math.min(.85,Math.max(.25,speed*fd));
+  if(nezukoTrailSegmentClear(actor,p.x,p.z,p.x+tangentX*probe,p.z+tangentZ*probe,.48)){
+   vx=tangentX;vz=tangentZ;
+  }
+ }
  // Steer toward empty screen space first. Lock only when the independent camera is aimed at its nearest wall.
  const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);
  const nearestWallDirection=nearestWall?new THREE.Vector3(nearestWall.x-camera.position.x,nearestWall.y-camera.position.y,nearestWall.z-camera.position.z).normalize():null;
