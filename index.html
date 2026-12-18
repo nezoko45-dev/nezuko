@@ -326,57 +326,13 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
  const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05)),p=actor.position;
  if(fd<=0||speed<=0)return false;
  const recovery=ud.nezukoCollisionBypassRecovery;
- if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0}}ud.navigationMode='stuck-recovery-backup';return true}
- // Continuous floor scanning replaces persistent candidate samples and waypoint following.
- const dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);if(distance<.15){ud.navigationMode='target-reached';return false}
- const camera=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
- camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.15,p.z);
- const desired=Math.atan2(dx,dz);if(!ud.agentMouseLook)ud.agentMouseLook={yaw:desired+Math.PI,pitch:-.08};
- // Sensor camera independently tracks the nearest wall while the body keeps its own heading.
- const floorAim={x:p.x+Math.sin(desired)*8,y:0,z:p.z+Math.cos(desired)*8};smoothAgentMouseLook(camera,ud,floorAim,fd,desired+Math.PI);
- camera.updateProjectionMatrix();camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
- const projected=[],wallBoxes=[];
- for(const group of city.children)for(const object of group.children){
-  const box=object.userData.navBox;if(!box||box.max.y<=.1)continue;
-  wallBoxes.push({minX:box.min.x,maxX:box.max.x,minZ:box.min.z,maxZ:box.max.z});
-  let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity,front=false;
-  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
-   const q=new THREE.Vector3(x,y,z).project(camera);if(q.z< -1||q.z>1)continue;
-   front=true;left=Math.min(left,q.x);right=Math.max(right,q.x);bottom=Math.min(bottom,q.y);top=Math.max(top,q.y);
-  }
-  if(front&&right>=-1&&left<=1&&top>=-1&&bottom<=1)projected.push({left:Math.max(-1,left),right:Math.min(1,right),bottom:Math.max(-1,bottom),top:Math.min(1,top)});
+ if(recovery){
+  const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);
+  p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;
+  if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0}}
+  ud.navigationMode='stuck-recovery-backup';return true;
  }
- const wallTraceYaw=cameraWallTraceYaw(p.x,p.z,desired,wallBoxes,.55);
- let best=-Infinity,bestMove=null;
- // Active movement scans the complete screen and projects each screen
- // position onto the generated physical floor-mask mesh. No flat-plane
- // intersection or direct-chase / arbitrary-angle fallback is permitted.
- const screenStep=.08,moveStep=Math.min(speed*fd,Math.max(0,distance-.8));
- for(let sy=-.98;sy<=.9801;sy+=screenStep){
-  for(let sx=-.98;sx<=.9801;sx+=screenStep){
-   let covered=false;
-   for(const r of projected)if(sx>=r.left-.008&&sx<=r.right+.008&&sy>=r.bottom-.008&&sy<=r.top+.008){covered=true;break}
-   if(covered)continue;
-   const ground=nezukoScreenFloorPosition(camera,sx,sy,p.y);if(!ground)continue;
-   const gx=ground.x-p.x,gz=ground.z-p.z,len=Math.hypot(gx,gz);if(len<.2)continue;
-   const vx=gx/len,vz=gz/len,nx=p.x+vx*moveStep,nz=p.z+vz*moveStep;
-   if(moveStep<=.0001||!nezukoTrailSegmentClear(actor,p.x,p.z,nx,nz,.48))continue;
-   const progress=vx*dx/(distance||1)+vz*dz/(distance||1);
-   const wallBias=wallTraceYaw===null?0:Math.max(-1,Math.cos(Math.atan2(vx,vz)-wallTraceYaw));
-   const score=progress*3+wallBias*1.4-Math.abs(sx)*.004-Math.abs(sy)*.002;
-   if(score>best){best=score;bestMove={x:vx,z:vz,nx,nz,screenX:sx,screenY:sy}}
-  }
- }
- if(!bestMove){ud.navigationMode='floor-mask-no-reachable-screen-position';ud.steeringVector=null;return false}
- p.x=bestMove.nx;p.z=bestMove.nz;
- const vx=bestMove.x,vz=bestMove.z,moveYaw=Math.atan2(vx,vz);
- const delta=Math.atan2(Math.sin(moveYaw-actor.rotation.y),Math.cos(moveYaw-actor.rotation.y));
- actor.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*fd,5.2*fd);
- ud.navigationVector={x:vx,z:vz};ud.steeringVector={x:vx,z:vz};
- ud.selectedFloorScreenPosition={x:bestMove.screenX,y:bestMove.screenY};
- ud.navigationMode='physical-floor-mask-screen-position';
- camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
- return true;
+ return followNezukoCandidateSteering(actor,tx,tz,speed,fd);
 }
 function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
