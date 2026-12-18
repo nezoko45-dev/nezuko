@@ -236,7 +236,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(dt2<=0||speed<=0||dist<.02)return false;
  const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
- const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0});
+ const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
  const move=(vx,vz)=>{
   const floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
   if(!floor)return null;
@@ -246,6 +246,11 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   if(!cameraMoveClear(obj,nx,nz,.48))return null;
   return {x:vx,z:vz,nx,nz};
  };
+ if(state.lockedHeading!==null){
+  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
+  if(floor){state.lockedHeading=null;state.side=0;state.index=0}
+  else{const locked=move(vx,vz);if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}ud.navigationMode='RAYCAST_LOCKED_BLOCKED';return false}
+ }
  if(!targetHit){
   const direct=move(gx,gz);
   if(direct){
@@ -266,7 +271,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   for(let i=state.index;i<offsets.length;i++){
    const a=Math.atan2(gz,gx)+side*offsets[i]*Math.PI/180;
    const candidate=move(Math.cos(a),Math.sin(a));
-   if(candidate){state.side=side;state.index=i;return candidate}
+   if(candidate){state.side=side;state.index=i;state.lockedHeading=Math.atan2(candidate.z,candidate.x);return candidate}
   }
   return null;
  };
