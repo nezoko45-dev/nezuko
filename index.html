@@ -288,7 +288,11 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  if(dt2<=0||speed<=0||dist<.02)return false;
  const gx=dx/dist,gz=dz/dist,targetHit=null;
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
- const cameraMaskPoint=nezukoNearestCameraMaskPoint(obj,tx,tz,.55),underfoot=!!cameraMaskPoint&&cameraMaskPoint.distance<.55;
+ const cameraMaskPoint=nezukoNearestCameraMaskPoint(obj,tx,tz,1.35),rawOnMask=!!cameraMaskPoint&&cameraMaskPoint.distance<.55;
+ if(state.maskOn===undefined)state.maskOn=rawOnMask;
+ if(rawOnMask){state.maskHitFrames=(state.maskHitFrames||0)+1;state.maskMissFrames=0;if(state.maskHitFrames>=2)state.maskOn=true}
+ else{state.maskMissFrames=(state.maskMissFrames||0)+1;state.maskHitFrames=0;if(state.maskMissFrames>=4)state.maskOn=false}
+ const underfoot=state.maskOn;
  const offsets=[35,65,90,125,155,180];
  // Off-mask recovery is distinct from ordinary detouring: aim at the nearest
  // surviving walkable mask point and keep that heading until the mask is regained.
