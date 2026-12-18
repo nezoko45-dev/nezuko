@@ -302,7 +302,6 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   const rx=Math.cos(state.recoveryHeading),rz=Math.sin(state.recoveryHeading),amount=Math.min(speed*dt2,Math.max(.08,dist)),nx=p.x+rx*amount,nz=p.z+rz*amount;
   if(!cameraMoveClear(obj,nx,nz,.48)||!nezukoTrailSegmentClear(obj,p.x,p.z,nx,nz,.48)){state.recoveryHeading=null;ud.navigationMode='OFF_MASK_RECOVERY_BLOCKED';return false}
   p.x=nx;p.z=nz;obj.rotation.y=Math.atan2(rx,rz);ud.navigationMode='OFF_MASK_RETURN_TO_REMAINING_MASK';ud.selectedCandidate={x:nx,z:nz};
-  if((nezukoNearestCameraMaskPoint(obj,tx,tz,.55)?.distance??Infinity)<.55){state.recoveryHeading=null;state.lockedHeading=null;state.side=0;state.index=0}
   return true;
  }
  state.recoveryHeading=null;
