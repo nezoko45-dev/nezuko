@@ -316,7 +316,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   // Reaching the floor mask is not enough to release a tangent at a building
   // corner. First try the target heading; if the corner still blocks it, keep
   // following the already-committed tangent instead of resetting every frame.
-  if(underfoot&&maskRing.clear){
+  if(underfoot){
    const direct=move(gx,gz);
    if(direct){
     state.lockedHeading=null;state.lockPending=false;state.side=0;state.index=0;
@@ -334,8 +334,8 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   state.index=Math.min(state.index+1,offsets.length-1);
   ud.navigationMode='RAYCAST_CORNER_TANGENT_RESELECT';
  }
- if(underfoot&&maskRing.clear){
-  // Even with a complete floor ring, a building corner can block direct
+ if(underfoot){
+  // While the actor is on the mask, pursue the target directly whenever
   // movement. In that case fall through to the one-side tangent search.
   const direct=move(gx,gz);
   if(direct){
