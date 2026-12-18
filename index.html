@@ -301,6 +301,22 @@ function nezukoFloorMaskTangentYaw(actor,targetYaw){
  }
  return null;
 }
+function nezukoResolveMaskTarget(actor,targetX,targetZ){
+ if(nezukoFloorMaskRayHit(targetX,targetZ,actor))return {x:targetX,z:targetZ,onMask:true};
+ const cache=actor.userData.maskTargetCache;
+ if(cache&&Math.hypot(cache.sourceX-targetX,cache.sourceZ-targetZ)<.45&&nezukoFloorMaskRayHit(cache.x,cache.z,actor))return cache;
+ let best=null;
+ for(let radius=.35;radius<=8;radius+=.35){
+  for(let i=0;i<24;i++){
+   const a=i*Math.PI*2/24,x=targetX+Math.cos(a)*radius,z=targetZ+Math.sin(a)*radius;
+   if(!nezukoFloorMaskRayHit(x,z,actor))continue;
+   const distance=Math.hypot(x-targetX,z-targetZ);if(!best||distance<best.distance)best={x,z,distance};
+  }
+  if(best)break;
+ }
+ if(!best)return null;
+ const resolved={x:best.x,z:best.z,onMask:false,sourceX:targetX,sourceZ:targetZ};actor.userData.maskTargetCache=resolved;return resolved;
+}
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(dt2<=0||speed<=0||dist<.02)return false;
@@ -309,7 +325,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const moveHeading=yaw=>{
   const nx=p.x+Math.sin(yaw)*amount,nz=p.z+Math.cos(yaw)*amount;
   if(!cameraMoveClear(obj,nx,nz,.48)||!nezukoTrailSegmentClear(obj,p.x,p.z,nx,nz,.48))return false;
-  if(!nezukoFloorMaskRayHit(nx,nz,obj))return false;
+  const floorSteps=Math.max(2,Math.ceil(amount/.16));for(let k=1;k<=floorSteps;k++){const t=k/floorSteps;if(!nezukoFloorMaskRayHit(p.x+(nx-p.x)*t,p.z+(nz-p.z)*t,obj))return false;}
   p.x=nx;p.z=nz;obj.rotation.y=yaw;ud.selectedCandidate={x:nx,z:nz};return true;
  };
  if(underfoot){
