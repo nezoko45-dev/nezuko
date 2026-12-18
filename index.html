@@ -289,9 +289,6 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
  const underfoot=nezukoRaycastMaskUnderfoot(obj);
- // A full ring of downward probes detects nearby floor-mask cutouts before
- // Nezuko's center point reaches the edge.
- const maskRing=nezukoRaycastMaskRing(obj,1.35,16);
  const offsets=[35,65,90,125,155,180];
  const move=(vx,vz)=>{
   const amount=Math.min(speed*dt2,Math.min(3.2,Math.max(.75,dist)));
