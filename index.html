@@ -137,19 +137,19 @@ const floor=new THREE.Mesh(new THREE.PlaneGeometry(20000,20000),new THREE.MeshSt
 const city=new THREE.Group();scene.add(city);
 const buildingMats=[0x8a8580,0xb0a49a,0x777f88,0x9a8c80].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.95}));
 let nezukoJoinedFloorMask=null;
+function nezukoMergeChunkFloorGeometry(meshes){
+ const positions=[];const v=new THREE.Vector3();
+ for(const mesh of meshes){if(!mesh?.geometry?.attributes?.position)continue;mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,idx=g.index;
+  const count=idx?idx.count:a.count;for(let i=0;i+2<count;i+=3){for(let k=0;k<3;k++){const vi=idx?idx.getX(i+k):i+k;v.fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld);positions.push(v.x,v.y,v.z)}}
+ }
+ if(!positions.length)return null;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
+}
 function nezukoRebuildJoinedFloorMask(){
- const records=[...loadedChunks.entries()];if(!records.length)return;
- const coords=records.map(([key])=>key.split(',').map(Number)),xs=coords.map(q=>q[0]),zs=coords.map(q=>q[1]),minCX=Math.min(...xs),maxCX=Math.max(...xs),minCZ=Math.min(...zs),maxCZ=Math.max(...zs),minX=minCX*chunkSize,maxX=(maxCX+1)*chunkSize,minZ=minCZ*chunkSize,maxZ=(maxCZ+1)*chunkSize;
- const shape=new THREE.Shape();shape.moveTo(minX,-minZ);shape.lineTo(maxX,-minZ);shape.lineTo(maxX,-maxZ);shape.lineTo(minX,-maxZ);shape.closePath();
- const loaded=new Set(records.map(([k])=>k)),acceptedHoleRects=[];
- const addRectHole=(l,t,r,b)=>{l=Math.max(l,minX);r=Math.min(r,maxX);t=Math.max(t,minZ);b=Math.min(b,maxZ);if(r-l>=.02&&b-t>=.02)acceptedHoleRects.push({l,t,r,b})};
- for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z))addRectHole(x*chunkSize,z*chunkSize,(x+1)*chunkSize,(z+1)*chunkSize);
- for(const [,g] of records)for(const object of g.children){const b=object.userData?.navBox;if(!b)continue;addRectHole(b.min.x-.08,b.min.z-.08,b.max.x+.08,b.max.z+.08)}
- const merged=[];for(const source of acceptedHoleRects){let q={...source},changed=true;while(changed){changed=false;for(let i=merged.length-1;i>=0;i--){const a=merged[i];if(q.l<=a.r+.015&&q.r>=a.l-.015&&q.t<=a.b+.015&&q.b>=a.t-.015){q={l:Math.min(q.l,a.l),t:Math.min(q.t,a.t),r:Math.max(q.r,a.r),b:Math.max(q.b,a.b)};merged.splice(i,1);changed=true}}}merged.push(q)}
- for(const q of merged){const h=new THREE.Path();h.moveTo(q.l,-q.t);h.lineTo(q.l,-q.b);h.lineTo(q.r,-q.b);h.lineTo(q.r,-q.t);h.closePath();shape.holes.push(h)}
- const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,.04,0);
+ const sourceMasks=[...loadedChunks.values()].map(g=>g.userData.floorMask).filter(Boolean);if(!sourceMasks.length)return;
+ const geo=nezukoMergeChunkFloorGeometry(sourceMasks);if(!geo)return;
  if(!nezukoJoinedFloorMask){nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));nezukoJoinedFloorMask.name='Nezuko_SingleGroundPlane_WithCutouts';Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});nezukoJoinedFloorMask.frustumCulled=false;scene.add(nezukoJoinedFloorMask)}else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
 }
+
 const chunkSize=64,loadedChunks=new Map();function generateChunk(cx,cz){const key=cx+','+cz;if(loadedChunks.has(key))return;const group=new THREE.Group();group.userData.chunkX=cx;group.userData.chunkZ=cz;for(let i=0;i<12;i++){const x=cx*chunkSize+(Math.random()-.5)*chunkSize,z=cz*chunkSize+(Math.random()-.5)*chunkSize;if(Math.abs(x)<16&&Math.abs(z)<20)continue;const w=5+Math.random()*10,d=5+Math.random()*10,h=8+Math.random()*32;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[Math.floor(Math.random()*4)]);b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;b.userData.navBox=new THREE.Box3().setFromObject(b);group.add(b)}// Per-chunk physical floor mask: building footprints become holes in the walkable surface.
  const floorShape=new THREE.Shape(),minX=cx*chunkSize,minZ=cz*chunkSize;floorShape.moveTo(minX,-minZ);floorShape.lineTo(minX+chunkSize,-minZ);floorShape.lineTo(minX+chunkSize,-(minZ+chunkSize));floorShape.lineTo(minX,-(minZ+chunkSize));floorShape.closePath();
  for(const object of group.children){const b=object.userData.navBox;if(!b)continue;const l=b.min.x-.08,r=b.max.x+.08,t=b.min.z-.08,bt=b.max.z+.08;const hole=new THREE.Path();hole.moveTo(l,-t);hole.lineTo(l,-bt);hole.lineTo(r,-bt);hole.lineTo(r,-t);hole.closePath();floorShape.holes.push(hole)}
