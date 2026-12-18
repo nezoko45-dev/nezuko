@@ -117,7 +117,7 @@ const renderer=new THREE.WebGLRenderer({antialias:false});renderer.setSize(inner
    const area=Math.max(0,maxX-minX)*Math.max(0,maxY-minY)*.25;
    if(area>0){
     const centerX=(minX+maxX)*.5;
-    // Steer away from the object's screen position, preferring the clearer side.
+    // Steer around the obstacle boundary, preferring a ray-validated floor tangent.
     const leftClearance=sectorClearance.slice(0,4).flat().sort((a,b)=>a-b);
     const rightClearance=sectorClearance.slice(5,9).flat().sort((a,b)=>a-b);
     const leftRoom=leftClearance.length?leftClearance[Math.floor((leftClearance.length-1)*.5)]:55;
@@ -259,7 +259,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return true;
  }
  // Nezuko steers from the depth image produced by her own PerspectiveCamera.
- // The camera samples visible scene depth in screen-space sectors; no rays or candidate points are used.
+ // The active NPC mover uses separate target and floor-mask raycasts.
  function cameraMoveClear(actor,x,z,radius=.42){
   for(const group of city.children)for(const obstacle of group.children){
    const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
