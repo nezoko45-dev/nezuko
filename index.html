@@ -338,14 +338,13 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
  if(fd<=0||speed<=0)return false;
  const recovery=ud.nezukoCollisionBypassRecovery;
  if(recovery){const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0}}ud.navigationMode='stuck-recovery-backup';return true}
- const worldSampleMoved=followNezukoCandidateSteering(actor,tx,tz,speed,fd);
- if(worldSampleMoved){ud.navigationMode='actual-world-sample-following';return true}
+ // Continuous floor scanning replaces persistent candidate samples and waypoint following.
  const dx=tx-p.x,dz=tz-p.z,distance=Math.hypot(dx,dz);if(distance<.15){ud.navigationMode='target-reached';return false}
  const camera=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(80,16/9,.1,55));
- camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.05,p.z);
+ camera.aspect=16/9;camera.fov=80;camera.near=.1;camera.far=55;camera.position.set(p.x,p.y+2.15,p.z);
  const desired=Math.atan2(dx,dz);if(!ud.agentMouseLook)ud.agentMouseLook={yaw:desired+Math.PI,pitch:-.08};
  // Sensor camera independently tracks the nearest wall while the body keeps its own heading.
- let nearestWall=null,nearestWallD=Infinity;for(const group of city.children)for(const object of group.children){const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;const wx=(b.min.x+b.max.x)*.5,wz=(b.min.z+b.max.z)*.5,d=(wx-p.x)**2+(wz-p.z)**2;if(d>0.04&&d<nearestWallD){nearestWallD=d;nearestWall={x:wx,y:p.y+.8,z:wz}}}if(nearestWall)smoothAgentMouseLook(camera,ud,nearestWall,fd,desired+Math.PI);
+ const floorAim={x:p.x+Math.sin(desired)*8,y:0,z:p.z+Math.cos(desired)*8};smoothAgentMouseLook(camera,ud,floorAim,fd,desired+Math.PI);
  camera.updateProjectionMatrix();camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
  const projected=[],wallBoxes=[];
  for(const group of city.children)for(const object of group.children){
@@ -367,7 +366,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
    intervals.sort((a,b)=>a[0]-b[0]);let covered=0,lo=-2,hi=-2;
    for(const v of intervals){if(v[0]>hi){if(hi>=-1)covered+=Math.max(0,hi-lo);lo=v[0];hi=v[1]}else hi=Math.max(hi,v[1])}
    if(hi>=-1)covered+=Math.max(0,hi-lo);
-   const far=new THREE.Vector3(sx,-.72,.5).unproject(camera),ray=far.sub(camera.position),t=(p.y-camera.position.y)/ray.y;
+   const far=new THREE.Vector3(sx,-.82,.5).unproject(camera),ray=far.sub(camera.position),t=(p.y-camera.position.y)/ray.y;
    if(ray.y>=-.015||!Number.isFinite(t)||t<1.35||t>14)continue;
    const ground=camera.position.clone().addScaledVector(ray,t),gx=ground.x-p.x,gz=ground.z-p.z,len=Math.hypot(gx,gz);if(len<.2)continue;
    const x=gx/len,z=gz/len,step=Math.min(speed*fd,.65),nx=p.x+x*step,nz=p.z+z*step;
@@ -376,22 +375,7 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
    if(score>best){best=score;vx=x;vz=z}
   }
  }
- // Continue along the camera-selected wall edge only while the direct
- // target corridor is obstructed. The ray/AABB trace disappears at the wall end.
- const directTargetClear=nezukoTrailSegmentClear(actor,p.x,p.z,tx,tz,.48);
- if(!directTargetClear&&wallTraceYaw!==null){
-  const tangentX=Math.sin(wallTraceYaw),tangentZ=Math.cos(wallTraceYaw);
-  const probe=Math.min(.85,Math.max(.25,speed*fd));
-  if(nezukoTrailSegmentClear(actor,p.x,p.z,p.x+tangentX*probe,p.z+tangentZ*probe,.48)){
-   vx=tangentX;vz=tangentZ;
-  }
- }
- // Steer toward empty screen space first. Lock only when the independent camera is aimed at its nearest wall.
- const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);
- const nearestWallDirection=nearestWall?new THREE.Vector3(nearestWall.x-camera.position.x,nearestWall.y-camera.position.y,nearestWall.z-camera.position.z).normalize():null;
- const nearestWallCameraLocked=!!nearestWallDirection&&cameraForward.dot(nearestWallDirection)>.88;
- ud.nearestWallCameraLocked=nearestWallCameraLocked;
- if(nearestWallCameraLocked){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=Math.atan2(vx,vz);const locked=ud.cameraObjectDirectionLockYaw;vx=Math.sin(locked);vz=Math.cos(locked)}else ud.cameraObjectDirectionLockYaw=null;
+ // Floor scan chooses the open ground direction; swept collision checks remain authoritative.
  camera.updateMatrixWorld(true);
  const step=Math.min(speed*fd,distance),baseYaw=Math.atan2(vx,vz);
  const offsets=[0,.22,-.22,.48,-.48,.78,-.78,1.12,-1.12,1.57,-1.57,2.05,-2.05,2.62,-2.62,Math.PI];
