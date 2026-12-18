@@ -236,8 +236,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
 // Candidate navigation without collision validation: select perimeter points around the
  // nearest obstacle intersecting the actor-to-target corridor, then steer through them.
  let nezukoFloorMasksVisible=false;const nezukoFloorMaskRaycaster=new THREE.Raycaster();function nezukoScreenFloorPosition(camera,sx,sy,floorY){nezukoFloorMaskRaycaster.setFromCamera(new THREE.Vector2(sx,sy),camera);const hit=nezukoJoinedFloorMask?nezukoFloorMaskRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]:null;return hit?hit.point.clone():null}
- const nezukoNavigationRaycaster=new THREE.Raycaster();
- const nezukoTargetRaycaster=new THREE.Raycaster();
+ const nezukoNavigationRaycaster=null;
  function nezukoRaycastFloor(actor,dx,dz,reach){
   const p=actor.position,origin=new THREE.Vector3(p.x,p.y+1.45,p.z);
   nezukoNavigationRaycaster.set(origin,new THREE.Vector3(dx,-.42,dz).normalize());
@@ -276,13 +275,6 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }
   return {clear:hits===count,hits,total:count,missing:count-hits};
  }
- function nezukoRaycastTarget(actor,tx,tz){
-  const p=actor.position,dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
-  if(dist<.001)return null;
-  nezukoTargetRaycaster.set(new THREE.Vector3(p.x,.9,p.z),new THREE.Vector3(dx/dist,0,dz/dist));
-  nezukoTargetRaycaster.near=.04;nezukoTargetRaycaster.far=Math.max(.04,dist-.55);
-  return nezukoTargetRaycaster.intersectObject(city,true).find(h=>h.object.userData.navBox)||null;
- }
  function nezukoFindNearestRemainingMaskPoint(actor,maxDistance=4.5){
  const p=actor.position;let best=null,bestD=Infinity;
  for(let i=0;i<32;i++){const a=i*Math.PI*2/32,dx=Math.cos(a),dz=Math.sin(a);for(let d=.12;d<=maxDistance;d+=.12){const x=p.x+dx*d,z=p.z+dz*d;if(nezukoRaycastMaskAt(actor,x,z)){if(d<bestD){bestD=d;best={x,z,distance:d}}break}}}
@@ -291,7 +283,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(dt2<=0||speed<=0||dist<.02)return false;
- const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
+ const gx=dx/dist,gz=dz/dist,targetHit=null;
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
  const underfoot=nezukoRaycastMaskUnderfoot(obj);
  const offsets=[35,65,90,125,155,180];
@@ -335,7 +327,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
    if(direct){
     state.lockedHeading=null;state.lockPending=false;state.side=0;state.index=0;
     p.x=direct.nx;p.z=direct.nz;
-    obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='RAYCAST_DIRECT';
+    obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='GEOMETRY_DIRECT';
     ud.selectedCandidate={x:p.x,z:p.z};return true;
    }
   }
