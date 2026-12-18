@@ -321,7 +321,8 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(dt2<=0||speed<=0||dist<.02)return false;
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedHeading:null});
- const underfoot=!!nezukoFloorMaskRayHit(p.x,p.z,obj),targetYaw=Math.atan2(dx,dz),amount=Math.min(speed*dt2,Math.max(.08,dist-.8));
+ const maskTarget=nezukoResolveMaskTarget(obj,tx,tz),navX=maskTarget?maskTarget.x:tx,navZ=maskTarget?maskTarget.z:tz,navDx=navX-p.x,navDz=navZ-p.z,navDist=Math.hypot(navDx,navDz);
+ const underfoot=!!nezukoFloorMaskRayHit(p.x,p.z,obj),targetYaw=Math.atan2(navDx,navDz),amount=Math.min(speed*dt2,Math.max(.08,navDist-.8));
  const moveHeading=yaw=>{
   const nx=p.x+Math.sin(yaw)*amount,nz=p.z+Math.cos(yaw)*amount;
   if(!cameraMoveClear(obj,nx,nz,.48)||!nezukoTrailSegmentClear(obj,p.x,p.z,nx,nz,.48))return false;
