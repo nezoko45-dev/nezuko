@@ -150,7 +150,7 @@ function nezukoRebuildJoinedFloorMask(){
  if(!nezukoJoinedFloorMask){nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));nezukoJoinedFloorMask.name='Nezuko_SingleGroundPlane_WithCutouts';Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});nezukoJoinedFloorMask.frustumCulled=false;scene.add(nezukoJoinedFloorMask)}else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
 }
 
-const chunkSize=64,loadedChunks=new Map();function generateChunk(cx,cz){const key=cx+','+cz;if(loadedChunks.has(key))return;const group=new THREE.Group();group.userData.chunkX=cx;group.userData.chunkZ=cz;for(let i=0;i<12;i++){const x=cx*chunkSize+(Math.random()-.5)*chunkSize,z=cz*chunkSize+(Math.random()-.5)*chunkSize;if(Math.abs(x)<16&&Math.abs(z)<20)continue;const w=5+Math.random()*10,d=5+Math.random()*10,h=8+Math.random()*32;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[Math.floor(Math.random()*4)]);b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;b.userData.navBox=new THREE.Box3().setFromObject(b).expandByVector(new THREE.Vector3(.5,0,.5));group.add(b)}// Per-chunk physical floor mask: building footprints become holes in the walkable surface.
+const chunkSize=64,loadedChunks=new Map();function generateChunk(cx,cz){const key=cx+','+cz;if(loadedChunks.has(key))return;const group=new THREE.Group();group.userData.chunkX=cx;group.userData.chunkZ=cz;for(let i=0;i<12;i++){const x=cx*chunkSize+(Math.random()-.5)*chunkSize,z=cz*chunkSize+(Math.random()-.5)*chunkSize;if(Math.abs(x)<16&&Math.abs(z)<20)continue;const w=5+Math.random()*10,d=5+Math.random()*10,h=8+Math.random()*32;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[Math.floor(Math.random()*4)]);b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;b.userData.navBox=new THREE.Box3().setFromObject(b).expandByVector(new THREE.Vector3(.7,0,.7));group.add(b)}// Per-chunk physical floor mask: building footprints become holes in the walkable surface.
  const floorShape=new THREE.Shape(),minX=cx*chunkSize,minZ=cz*chunkSize;floorShape.moveTo(minX,-minZ);floorShape.lineTo(minX+chunkSize,-minZ);floorShape.lineTo(minX+chunkSize,-(minZ+chunkSize));floorShape.lineTo(minX,-(minZ+chunkSize));floorShape.closePath();
  for(const object of group.children){const b=object.userData.navBox;if(!b)continue;const l=b.min.x,r=b.max.x,t=b.min.z,bt=b.max.z;const hole=new THREE.Path();hole.moveTo(l,-t);hole.lineTo(l,-bt);hole.lineTo(r,-bt);hole.lineTo(r,-t);hole.closePath();floorShape.holes.push(hole)}
  const floorMask=new THREE.Mesh(new THREE.ShapeGeometry(floorShape),new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));floorMask.rotation.x=-Math.PI/2;floorMask.position.y=.04;floorMask.userData.navigationFloorMask=true;floorMask.userData.navigationOnly=true;floorMask.userData.noCollision=true;floorMask.userData.raycastOnly=true;floorMask.frustumCulled=false;group.add(floorMask);group.userData.floorMask=floorMask;
@@ -227,6 +227,12 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=Math.max(4.2,reach*1.6);
   return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
  }
+ function nezukoRaycastMaskUnderfoot(actor){
+  const p=actor.position;
+  nezukoNavigationRaycaster.set(new THREE.Vector3(p.x,p.y+1.45,p.z),new THREE.Vector3(0,-1,0));
+  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=3.2;
+  return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
+ }
  function nezukoRaycastTarget(actor,tx,tz){
   const p=actor.position,dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
   if(dist<.001)return null;
@@ -239,6 +245,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  if(dt2<=0||speed<=0||dist<.02)return false;
  const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
+ const underfoot=nezukoRaycastMaskUnderfoot(obj);
  const move=(vx,vz)=>{
   const floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
   if(!floor)return null;
@@ -251,11 +258,10 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  if(state.lockedHeading!==null){
   const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading);
   if(state.lockPending){state.lockPending=false;const first=move(vx,vz);if(first){p.x=first.nx;p.z=first.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}}
-  const floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
-  if(floor){state.lockedHeading=null;state.side=0;state.index=0;state.lockPending=false}
+  if(underfoot){state.lockedHeading=null;state.side=0;state.index=0;state.lockPending=false}
   else{const locked=move(vx,vz);if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}ud.navigationMode='RAYCAST_LOCKED_BLOCKED';return false}
  }
- if(!targetHit){
+ if(underfoot&&!targetHit){
   const direct=move(gx,gz);
   if(direct){
    p.x=direct.nx;p.z=direct.nz;state.side=0;state.index=0;
