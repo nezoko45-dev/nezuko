@@ -210,7 +210,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  function nezukoRaycastFloor(actor,dx,dz,reach){
   const p=actor.position,origin=new THREE.Vector3(p.x,p.y+1.45,p.z);
   nezukoNavigationRaycaster.set(origin,new THREE.Vector3(dx,-.42,dz).normalize());
-  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=Math.max(2,reach*1.6);
+  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=Math.max(4.2,reach*1.6);
   const masks=[];for(const group of city.children)if(group.userData.floorMask)masks.push(group.userData.floorMask);
   return nezukoNavigationRaycaster.intersectObjects(masks,false)[0]||null;
  }
