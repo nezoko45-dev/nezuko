@@ -318,9 +318,10 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  const a=Math.atan2(gz,gx)+state.side*offsets[i]*Math.PI/180;
  const best=move(Math.cos(a),Math.sin(a));
  if(!best){
-  state.index++;
-  if(state.index>=offsets.length){state.side=-state.side;state.index=0}
-  ud.selectedCandidate=null;ud.navigationMode='RAYCAST_TANGENT_SEARCH';return false;
+  // Never reverse tangent sides while off the floor mask. Exhausting this
+  // side's probe angles holds the final angle; the side resets only on mask hit.
+  state.index=Math.min(state.index+1,offsets.length-1);
+  ud.selectedCandidate=null;ud.navigationMode='RAYCAST_TANGENT_SIDE_LOCKED_SEARCH';return false;
  }
  state.lockedHeading=Math.atan2(best.z,best.x);state.lockPending=true;
  p.x=best.nx;p.z=best.nz;
