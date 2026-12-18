@@ -247,8 +247,10 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return {x:vx,z:vz,nx,nz};
  };
  if(state.lockedHeading!==null){
-  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
-  if(floor){state.lockedHeading=null;state.side=0;state.index=0}
+  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading);
+  if(state.lockPending){state.lockPending=false;const first=move(vx,vz);if(first){p.x=first.nx;p.z=first.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}}
+  const floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
+  if(floor){state.lockedHeading=null;state.side=0;state.index=0;state.lockPending=false}
   else{const locked=move(vx,vz);if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}ud.navigationMode='RAYCAST_LOCKED_BLOCKED';return false}
  }
  if(!targetHit){
@@ -271,7 +273,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   for(let i=state.index;i<offsets.length;i++){
    const a=Math.atan2(gz,gx)+side*offsets[i]*Math.PI/180;
    const candidate=move(Math.cos(a),Math.sin(a));
-   if(candidate){state.side=side;state.index=i;state.lockedHeading=Math.atan2(candidate.z,candidate.x);return candidate}
+   if(candidate){state.side=side;state.index=i;state.lockedHeading=Math.atan2(candidate.z,candidate.x);state.lockPending=true;return candidate}
   }
   return null;
  };
