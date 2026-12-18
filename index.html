@@ -211,7 +211,7 @@ function nextCell(start,goal){
 function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(2,Math.ceil(d/.7));for(let i=1;i<steps;i++){const t=i/steps;if(cellBlocked({x:x1+(x2-x1)*t,z:z1+(z2-z1)*t}))return false}return true}
 // Candidate navigation without collision validation: select perimeter points around the
  // nearest obstacle intersecting the actor-to-target corridor, then steer through them.
- let nezukoFloorMasksVisible=false;const nezukoFloorMaskRaycaster=new THREE.Raycaster();function nezukoScreenFloorPosition(camera,sx,sy,floorY){nezukoFloorMaskRaycaster.setFromCamera(new THREE.Vector2(sx,sy),camera);const masks=[];for(const group of city.children)if(group.userData.floorMask)masks.push(group.userData.floorMask);const hit=nezukoFloorMaskRaycaster.intersectObjects(masks,false)[0];return hit?hit.point.clone():null}
+ let nezukoFloorMasksVisible=false;const nezukoFloorMaskRaycaster=new THREE.Raycaster();function nezukoScreenFloorPosition(camera,sx,sy,floorY){nezukoFloorMaskRaycaster.setFromCamera(new THREE.Vector2(sx,sy),camera);const hit=nezukoJoinedFloorMask?nezukoFloorMaskRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]:null;return hit?hit.point.clone():null}
  const nezukoNavigationRaycaster=new THREE.Raycaster();
  const nezukoTargetRaycaster=new THREE.Raycaster();
  function nezukoRaycastFloor(actor,dx,dz,reach){
