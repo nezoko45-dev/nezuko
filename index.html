@@ -251,6 +251,14 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
  }
  function nezukoRaycastMaskUnderfoot(actor){return nezukoRaycastMaskAt(actor,actor.position.x,actor.position.z)}
+ function nezukoRaycastMaskRing(actor,radius=1.35,count=16){
+  const p=actor.position;let hits=0;
+  for(let i=0;i<count;i++){
+   const a=i*Math.PI*2/count;
+   if(nezukoRaycastMaskAt(actor,p.x+Math.cos(a)*radius,p.z+Math.sin(a)*radius))hits++;
+  }
+  return {clear:hits===count,hits,total:count,missing:count-hits};
+ }
  function nezukoRaycastTarget(actor,tx,tz){
   const p=actor.position,dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
   if(dist<.001)return null;
@@ -264,6 +272,9 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
  const underfoot=nezukoRaycastMaskUnderfoot(obj);
+ // A full ring of downward probes detects nearby floor-mask cutouts before
+ // Nezuko's center point reaches the edge.
+ const maskRing=nezukoRaycastMaskRing(obj,1.35,16);
  const move=(vx,vz)=>{
   const amount=Math.min(speed*dt2,Math.min(3.2,Math.max(.75,dist)));
   if(amount<.02)return null;
@@ -277,7 +288,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  if(state.lockedHeading!==null){
   // Tangent-side lock exists only while Nezuko is OFF the floor mask.
   // The first underfoot mask hit releases it immediately.
-  if(underfoot){
+  if(underfoot&&maskRing.clear){
    state.lockedHeading=null;state.lockPending=false;state.side=0;state.index=0;
    const direct=move(gx,gz);
    if(direct){
@@ -292,9 +303,10 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_OFF_MASK_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}
   ud.navigationMode='RAYCAST_OFF_MASK_LOCKED_BLOCKED';return false;
  }
- if(underfoot){
-  // On the mask means direct pursuit only. A blocked forward step does not
-  // activate tangent steering; tangent steering is strictly an off-mask recovery.
+ if(underfoot&&maskRing.clear){
+  // Direct pursuit is allowed only when the center and the entire surrounding
+  // probe ring confirm continuous floor mask. A missing ring probe means a
+  // cutout is close, so begin a committed tangent detour before reaching it.
   const direct=move(gx,gz);
   if(direct){
    p.x=direct.nx;p.z=direct.nz;state.side=0;state.index=0;
