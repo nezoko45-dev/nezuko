@@ -271,17 +271,17 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }else state.side=1;
   state.index=0;
  }
- const testSide=side=>{
-  for(let i=state.index;i<offsets.length;i++){
-   const a=Math.atan2(gz,gx)+side*offsets[i]*Math.PI/180;
-   const candidate=move(Math.cos(a),Math.sin(a));
-   if(candidate){state.side=side;state.index=i;state.lockedHeading=Math.atan2(candidate.z,candidate.x);state.lockPending=true;return candidate}
-  }
-  return null;
- };
- let best=testSide(state.side);
- if(!best){state.side=-state.side;state.index=0;best=testSide(state.side)}
- if(!best){ud.selectedCandidate=null;ud.navigationMode='RAYCAST_TANGENT_BLOCKED';return false}
+ // Test one tangent heading per update; never evaluate both sides in the same frame.
+ // A successful heading is locked until the floor-mask ray confirms ground again.
+ const i=state.index;
+ const a=Math.atan2(gz,gx)+state.side*offsets[i]*Math.PI/180;
+ const best=move(Math.cos(a),Math.sin(a));
+ if(!best){
+  state.index++;
+  if(state.index>=offsets.length){state.side=-state.side;state.index=0}
+  ud.selectedCandidate=null;ud.navigationMode='RAYCAST_TANGENT_SEARCH';return false;
+ }
+ state.lockedHeading=Math.atan2(best.z,best.x);state.lockPending=true;
  p.x=best.nx;p.z=best.nz;
  const yaw=Math.atan2(best.x,best.z),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
  obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*dt2,5.2*dt2);
