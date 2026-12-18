@@ -344,42 +344,34 @@ function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
   if(front&&right>=-1&&left<=1&&top>=-1&&bottom<=1)projected.push({left:Math.max(-1,left),right:Math.min(1,right),bottom:Math.max(-1,bottom),top:Math.min(1,top)});
  }
  const wallTraceYaw=cameraWallTraceYaw(p.x,p.z,desired,wallBoxes,.55);
- let vx=dx/(distance||1),vz=dz/(distance||1),best=-Infinity;
- if(projected.length){
-  for(let i=0;i<41;i++){
-   const sx=-1+i*.05,intervals=[];
-   for(const r of projected)if(sx>=r.left-.008&&sx<=r.right+.008)intervals.push([Math.max(-1,r.bottom-.008),Math.min(1,r.top+.008)]);
-   intervals.sort((a,b)=>a[0]-b[0]);let covered=0,lo=-2,hi=-2;
-   for(const v of intervals){if(v[0]>hi){if(hi>=-1)covered+=Math.max(0,hi-lo);lo=v[0];hi=v[1]}else hi=Math.max(hi,v[1])}
-   if(hi>=-1)covered+=Math.max(0,hi-lo);
-   const far=new THREE.Vector3(sx,-.82,.5).unproject(camera),ray=far.sub(camera.position),t=(p.y-camera.position.y)/ray.y;
-   if(ray.y>=-.015||!Number.isFinite(t)||t<1.35||t>14)continue;
-   const ground=camera.position.clone().addScaledVector(ray,t),gx=ground.x-p.x,gz=ground.z-p.z,len=Math.hypot(gx,gz);if(len<.2)continue;
-   const x=gx/len,z=gz/len,step=Math.min(speed*fd,.65),nx=p.x+x*step,nz=p.z+z*step;
-   if(!nezukoTrailSegmentClear(actor,p.x,p.z,nx,nz,.48))continue;
-   const empty=1-Math.min(1,covered/2),progress=x*dx/(distance||1)+z*dz/(distance||1),wallBias=wallTraceYaw===null?0:Math.max(-1,Math.cos(Math.atan2(x,z)-wallTraceYaw)),score=empty*5+progress*1.4+wallBias*3-Math.abs(sx)*.01;
-   if(score>best){best=score;vx=x;vz=z}
+ let best=-Infinity,bestMove=null;
+ // Active movement scans the complete screen and projects each screen
+ // position onto the generated physical floor-mask mesh. No flat-plane
+ // intersection or direct-chase / arbitrary-angle fallback is permitted.
+ const screenStep=.08,moveStep=Math.min(speed*fd,Math.max(0,distance-.8));
+ for(let sy=-.98;sy<=.9801;sy+=screenStep){
+  for(let sx=-.98;sx<=.9801;sx+=screenStep){
+   let covered=false;
+   for(const r of projected)if(sx>=r.left-.008&&sx<=r.right+.008&&sy>=r.bottom-.008&&sy<=r.top+.008){covered=true;break}
+   if(covered)continue;
+   const ground=nezukoScreenFloorPosition(camera,sx,sy,p.y);if(!ground)continue;
+   const gx=ground.x-p.x,gz=ground.z-p.z,len=Math.hypot(gx,gz);if(len<.2)continue;
+   const vx=gx/len,vz=gz/len,nx=p.x+vx*moveStep,nz=p.z+vz*moveStep;
+   if(moveStep<=.0001||!nezukoTrailSegmentClear(actor,p.x,p.z,nx,nz,.48))continue;
+   const progress=vx*dx/(distance||1)+vz*dz/(distance||1);
+   const wallBias=wallTraceYaw===null?0:Math.max(-1,Math.cos(Math.atan2(vx,vz)-wallTraceYaw));
+   const score=progress*3+wallBias*1.4-Math.abs(sx)*.004-Math.abs(sy)*.002;
+   if(score>best){best=score;bestMove={x:vx,z:vz,nx,nz,screenX:sx,screenY:sy}}
   }
  }
- // Floor scan chooses the open ground direction; swept collision checks remain authoritative.
- camera.updateMatrixWorld(true);
- const step=Math.min(speed*fd,distance),baseYaw=Math.atan2(vx,vz);
- const offsets=[0,.22,-.22,.48,-.48,.78,-.78,1.12,-1.12,1.57,-1.57,2.05,-2.05,2.62,-2.62,Math.PI];
- let moveX=0,moveZ=0,moveYaw=baseYaw,moveStep=0,moved=false;
- for(const scale of [1,.7,.4,.2,.1]){
-  const attempt=step*scale;
-  for(const off of offsets){
-   const yaw=baseYaw+off,dxMove=Math.sin(yaw)*attempt,dzMove=Math.cos(yaw)*attempt;
-   if(!nezukoTrailSegmentClear(actor,p.x,p.z,p.x+dxMove,p.z+dzMove,.48))continue;
-   moveX=dxMove;moveZ=dzMove;moveYaw=yaw;moveStep=attempt;moved=true;break;
-  }
-  if(moved)break;
- }
- if(!moved){ud.navigationMode='full-screen-no-safe-step';return false}
- p.x+=moveX;p.z+=moveZ;vx=moveX/(moveStep||1);vz=moveZ/(moveStep||1);
- if(ud.nearestWallCameraLocked)ud.cameraObjectDirectionLockYaw=moveYaw;
- const yaw=Math.atan2(vx,vz),delta=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));actor.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*fd,5.2*fd);
- ud.navigationVector={x:vx,z:vz};ud.steeringVector={x:vx,z:vz};ud.navigationMode=projected.length?'full-screen-empty-space':'direct-camera-chase';
+ if(!bestMove){ud.navigationMode='floor-mask-no-reachable-screen-position';ud.steeringVector=null;return false}
+ p.x=bestMove.nx;p.z=bestMove.nz;
+ const vx=bestMove.x,vz=bestMove.z,moveYaw=Math.atan2(vx,vz);
+ const delta=Math.atan2(Math.sin(moveYaw-actor.rotation.y),Math.cos(moveYaw-actor.rotation.y));
+ actor.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*fd,5.2*fd);
+ ud.navigationVector={x:vx,z:vz};ud.steeringVector={x:vx,z:vz};
+ ud.selectedFloorScreenPosition={x:bestMove.screenX,y:bestMove.screenY};
+ ud.navigationMode='physical-floor-mask-screen-position';
  camera.updateMatrixWorld(true);updateNezukoCameraFrustum(actor,camera);
  return true;
 }
