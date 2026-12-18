@@ -331,11 +331,14 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   if(underfoot){
    const direct=move(gx,gz);
    if(direct){
-    state.lockedHeading=null;state.lockPending=false;state.side=0;state.index=0;
-    p.x=direct.nx;p.z=direct.nz;
-    obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='GEOMETRY_DIRECT';
-    ud.selectedCandidate={x:p.x,z:p.z};return true;
-   }
+    state.directClearFrames=(state.directClearFrames||0)+1;
+    if(state.directClearFrames>=3){
+     state.lockedHeading=null;state.lockPending=false;state.side=0;state.index=0;state.directClearFrames=0;
+     p.x=direct.nx;p.z=direct.nz;
+     obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='GEOMETRY_DIRECT';
+     ud.selectedCandidate={x:p.x,z:p.z};return true;
+    }
+   }else state.directClearFrames=0;
   }
   const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz);
   state.lockPending=false;
