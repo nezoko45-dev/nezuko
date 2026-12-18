@@ -260,28 +260,8 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return {point:new THREE.Vector3(x,.04,z),object:nezukoJoinedFloorMask||null,walkable:true};
  }
  function nezukoMaskUnderfoot(actor){return nezukoMaskContainsPoint(actor,actor.position.x,actor.position.z)}
- function nezukoCameraMaskSamples(actor,targetX,targetZ){
-  const p=actor.position,now=performance.now(),ud=actor.userData||(actor.userData={}),cache=ud.cameraMaskCache;
-  if(cache&&now-cache.at<180&&Math.hypot(cache.target.x-targetX,cache.target.z-targetZ)<1.2)return cache.points;
-  const cam=ud.maskPerspectiveCamera||(ud.maskPerspectiveCamera=new THREE.PerspectiveCamera(96,1.35,.08,52));
-  cam.position.set(p.x,p.y+1.35,p.z);cam.lookAt(targetX,.04,targetZ);cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
-  const mesh=nezukoJoinedFloorMask;if(!mesh?.geometry?.attributes?.position)return [];
-  mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index,points=[],pa=new THREE.Vector3(),pb=new THREE.Vector3(),pc=new THREE.Vector3(),step=.05;
-  for(let i=0;i+2<(ix?ix.count:a.count);i+=3){
-   pa.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);pb.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);pc.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
-   const A=pa.clone().project(cam),B=pb.clone().project(cam),C=pc.clone().project(cam),area=(B.y-C.y)*(A.x-C.x)+(C.x-B.x)*(A.y-C.y);if(Math.abs(area)<1e-8)continue;
-   const x0=Math.max(-1,Math.min(A.x,B.x,C.x)),x1=Math.min(1,Math.max(A.x,B.x,C.x)),y0=Math.max(-1,Math.min(A.y,B.y,C.y)),y1=Math.min(1,Math.max(A.y,B.y,C.y));
-   if(A.z>1&&B.z>1&&C.z>1||A.z< -1&&B.z< -1&&C.z< -1)continue;
-   for(let sy=Math.ceil(y0/step)*step;sy<=y1;sy+=step)for(let sx=Math.ceil(x0/step)*step;sx<=x1;sx+=step){
-    const u=((B.y-C.y)*(sx-C.x)+(C.x-B.x)*(sy-C.y))/area,v=((C.y-A.y)*(sx-C.x)+(A.x-C.x)*(sy-C.y))/area,w=1-u-v;if(u<-.002||v<-.002||w<-.002)continue;
-    const q=pa.clone().multiplyScalar(u).addScaledVector(pb,v).addScaledVector(pc,w);if(q.clone().project(cam).z< -1||q.clone().project(cam).z>1)continue;points.push({x:q.x,y:q.y,z:q.z});
-   }
-  }
-  ud.cameraMaskCache={at:now,target:{x:targetX,z:targetZ},points};return points;
- }
- function nezukoNearestCameraMaskPoint(actor,targetX,targetZ,maxDistance=4.5){
-  const p=actor.position;let best=null,bestD=Infinity;for(const q of nezukoCameraMaskSamples(actor,targetX,targetZ)){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bestD&&d<=maxDistance){bestD=d;best={x:q.x,z:q.z,distance:d}}}return best;
- }
+ function nezukoCameraMaskSamples(actor,targetX,targetZ){return nezukoAllMaskPositions();}
+ function nezukoNearestCameraMaskPoint(actor,targetX,targetZ,maxDistance=4.5){const p=actor.position;let best=null,bd=Infinity;for(const q of nezukoAllMaskPositions()){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bd&&d<=maxDistance){bd=d;best={x:q.x,z:q.z,distance:d}}}return best;}
  function nezukoFindNearestRemainingMaskPoint(actor,maxDistance=4.5,targetX=actor.position.x+Math.sin(actor.rotation.y)*12,targetZ=actor.position.z+Math.cos(actor.rotation.y)*12){return nezukoNearestCameraMaskPoint(actor,targetX,targetZ,maxDistance)}
 
 let nezukoGeneratedMaskIndex=null;
