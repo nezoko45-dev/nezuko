@@ -246,9 +246,13 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  }
  function nezukoRaycastMaskAt(actor,x,z){
   const p=actor.position;
-  nezukoNavigationRaycaster.set(new THREE.Vector3(x,p.y+1.45,z),new THREE.Vector3(0,-1,0));
-  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=3.2;
-  return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
+  if(!nezukoJoinedFloorMask)return null;
+  // Keep ray tests synchronized with the rebuilt and rotated world-space mask.
+  nezukoJoinedFloorMask.updateMatrixWorld(true);
+  // Cast from safely above the rig and far enough down to reach the ground.
+  nezukoNavigationRaycaster.set(new THREE.Vector3(x,p.y+8,z),new THREE.Vector3(0,-1,0));
+  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=16;
+  return nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null;
  }
  function nezukoRaycastMaskUnderfoot(actor){return nezukoRaycastMaskAt(actor,actor.position.x,actor.position.z)}
  function nezukoRaycastMaskRing(actor,radius=1.35,count=16){
