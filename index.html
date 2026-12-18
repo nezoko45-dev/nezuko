@@ -245,14 +245,27 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
  }
  function nezukoRaycastMaskAt(actor,x,z){
-  const p=actor.position;
-  if(!nezukoJoinedFloorMask)return null;
-  // Keep ray tests synchronized with the rebuilt and rotated world-space mask.
-  nezukoJoinedFloorMask.updateMatrixWorld(true);
-  // Cast from safely above the rig and far enough down to reach the ground.
-  nezukoNavigationRaycaster.set(new THREE.Vector3(x,p.y+8,z),new THREE.Vector3(0,-1,0));
-  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=16;
-  return nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null;
+  // Query the exact same walkable footprint used to build the joined mask:
+  // inside a currently loaded chunk, and outside every building cutout.
+  // This avoids unreliable ShapeGeometry ray intersections at triangulated
+  // hole edges and guarantees that overlapping cutouts remain non-walkable.
+  const eps=1e-4;
+  let insideLoadedGround=false;
+  for(const group of loadedChunks.values()){
+   const minX=group.userData.chunkX*chunkSize,maxX=minX+chunkSize;
+   const minZ=group.userData.chunkZ*chunkSize,maxZ=minZ+chunkSize;
+   if(x>=minX-eps&&x<=maxX+eps&&z>=minZ-eps&&z<=maxZ+eps){
+    insideLoadedGround=true;break;
+   }
+  }
+  if(!insideLoadedGround)return null;
+  for(const group of loadedChunks.values()){
+   for(const object of group.children){
+    const box=object.userData.navBox;
+    if(box&&x>box.min.x-eps&&x<box.max.x+eps&&z>box.min.z-eps&&z<box.max.z+eps)return null;
+   }
+  }
+  return {point:new THREE.Vector3(x,.04,z),object:nezukoJoinedFloorMask||null,walkable:true};
  }
  function nezukoRaycastMaskUnderfoot(actor){return nezukoRaycastMaskAt(actor,actor.position.x,actor.position.z)}
  function nezukoRaycastMaskRing(actor,radius=1.35,count=16){
