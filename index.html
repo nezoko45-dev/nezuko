@@ -144,14 +144,23 @@ function nezukoRebuildJoinedFloorMask(){
   const cx=group.userData.chunkX,cz=group.userData.chunkZ;
   minX=Math.min(minX,cx*chunkSize);minZ=Math.min(minZ,cz*chunkSize);
   maxX=Math.max(maxX,(cx+1)*chunkSize);maxZ=Math.max(maxZ,(cz+1)*chunkSize);
-  for(const object of group.children){const b=object.userData.navBox;if(b)buildings.push(b)}
+  for(const object of group.children){const box=object.userData.navBox;if(box)buildings.push({minX:box.min.x,maxX:box.max.x,minZ:box.min.z,maxZ:box.max.z})}
+ }
+ // Merge intersecting building cutouts into disjoint rectangles. ShapeGeometry
+ // cannot safely triangulate overlapping holes; overlap can fill a missing-floor gap.
+ const xs=[...new Set(buildings.flatMap(box=>[box.minX,box.maxX]))].sort((x,y)=>x-y),openRects=[],active=new Map();
+ for(let i=0;i<xs.length-1;i++){
+  const x0=xs[i],x1=xs[i+1];if(x1-x0<1e-5)continue;
+  const spans=buildings.filter(box=>box.minX<x1-1e-5&&box.maxX>x0+1e-5).map(box=>[box.minZ,box.maxZ]).sort((x,y)=>x[0]-y[0]),merged=[];
+  for(const span of spans){const last=merged[merged.length-1];if(last&&span[0]<=last[1]+1e-5)last[1]=Math.max(last[1],span[1]);else merged.push(span.slice())}
+  const next=new Map();
+  for(const [z0,z1] of merged){const key=z0.toFixed(5)+','+z1.toFixed(5),prior=active.get(key);if(prior){prior.maxX=x1;next.set(key,prior)}else{const rect={minX:x0,maxX:x1,minZ:z0,maxZ:z1};openRects.push(rect);next.set(key,rect)}}
+  active.clear();for(const [key,rect] of next)active.set(key,rect);
  }
  const floorShape=new THREE.Shape();
  floorShape.moveTo(minX,-minZ);floorShape.lineTo(maxX,-minZ);floorShape.lineTo(maxX,-maxZ);floorShape.lineTo(minX,-maxZ);floorShape.closePath();
- for(const b of buildings){
-  const l=b.min.x,r=b.max.x,t=b.min.z,bt=b.max.z,hole=new THREE.Path();
-  hole.moveTo(l,-t);hole.lineTo(l,-bt);hole.lineTo(r,-bt);hole.lineTo(r,-t);hole.closePath();floorShape.holes.push(hole);
- }
+ for(const box of openRects){const hole=new THREE.Path();hole.moveTo(box.minX,-box.minZ);hole.lineTo(box.minX,-box.maxZ);hole.lineTo(box.maxX,-box.maxZ);hole.lineTo(box.maxX,-box.minZ);hole.closePath();floorShape.holes.push(hole)}
+
  const geo=new THREE.ShapeGeometry(floorShape);
  if(!nezukoJoinedFloorMask){
   nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));
@@ -235,12 +244,13 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=Math.max(4.2,reach*1.6);
   return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
  }
- function nezukoRaycastMaskUnderfoot(actor){
+ function nezukoRaycastMaskAt(actor,x,z){
   const p=actor.position;
-  nezukoNavigationRaycaster.set(new THREE.Vector3(p.x,p.y+1.45,p.z),new THREE.Vector3(0,-1,0));
+  nezukoNavigationRaycaster.set(new THREE.Vector3(x,p.y+1.45,z),new THREE.Vector3(0,-1,0));
   nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=3.2;
   return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
  }
+ function nezukoRaycastMaskUnderfoot(actor){return nezukoRaycastMaskAt(actor,actor.position.x,actor.position.z)}
  function nezukoRaycastTarget(actor,tx,tz){
   const p=actor.position,dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
   if(dist<.001)return null;
@@ -255,11 +265,12 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
  const underfoot=nezukoRaycastMaskUnderfoot(obj);
  const move=(vx,vz)=>{
-  const floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
-  if(!floor)return null;
-  const amount=Math.min(speed*dt2,Math.hypot(floor.point.x-p.x,floor.point.z-p.z));
+  const amount=Math.min(speed*dt2,Math.min(3.2,Math.max(.75,dist)));
   if(amount<.02)return null;
   const nx=p.x+vx*amount,nz=p.z+vz*amount;
+  // Test the exact destination vertically; an angled forward ray can pass
+  // over a cutout and hit the floor on its far side.
+  if(!nezukoRaycastMaskAt(obj,nx,nz))return null;
   if(!cameraMoveClear(obj,nx,nz,.48))return null;
   return {x:vx,z:vz,nx,nz};
  };
