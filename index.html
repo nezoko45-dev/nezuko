@@ -137,24 +137,32 @@ const floor=new THREE.Mesh(new THREE.PlaneGeometry(20000,20000),new THREE.MeshSt
 const city=new THREE.Group();scene.add(city);
 const buildingMats=[0x8a8580,0xb0a49a,0x777f88,0x9a8c80].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.95}));
 let nezukoJoinedFloorMask=null;
-function nezukoMergeChunkFloorGeometry(meshes){
- const positions=[];const v=new THREE.Vector3();
- for(const mesh of meshes){if(!mesh?.geometry?.attributes?.position)continue;mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,idx=g.index;
-  const count=idx?idx.count:a.count;for(let i=0;i+2<count;i+=3){for(let k=0;k<3;k++){const vi=idx?idx.getX(i+k):i+k;v.fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld);positions.push(v.x,v.y,v.z)}}
- }
- if(!positions.length)return null;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
-}
 function nezukoRebuildJoinedFloorMask(){
- const sourceMasks=[...loadedChunks.values()].map(g=>g.userData.floorMask).filter(Boolean);if(!sourceMasks.length)return;
- const geo=nezukoMergeChunkFloorGeometry(sourceMasks);if(!geo)return;
- if(!nezukoJoinedFloorMask){nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));nezukoJoinedFloorMask.name='Nezuko_SingleGroundPlane_WithCutouts';Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});nezukoJoinedFloorMask.frustumCulled=false;scene.add(nezukoJoinedFloorMask)}else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
+ const chunks=[...loadedChunks.values()];if(!chunks.length)return;
+ let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;const buildings=[];
+ for(const group of chunks){
+  const cx=group.userData.chunkX,cz=group.userData.chunkZ;
+  minX=Math.min(minX,cx*chunkSize);minZ=Math.min(minZ,cz*chunkSize);
+  maxX=Math.max(maxX,(cx+1)*chunkSize);maxZ=Math.max(maxZ,(cz+1)*chunkSize);
+  for(const object of group.children){const b=object.userData.navBox;if(b)buildings.push(b)}
+ }
+ const floorShape=new THREE.Shape();
+ floorShape.moveTo(minX,-minZ);floorShape.lineTo(maxX,-minZ);floorShape.lineTo(maxX,-maxZ);floorShape.lineTo(minX,-maxZ);floorShape.closePath();
+ for(const b of buildings){
+  const l=b.min.x,r=b.max.x,t=b.min.z,bt=b.max.z,hole=new THREE.Path();
+  hole.moveTo(l,-t);hole.lineTo(l,-bt);hole.lineTo(r,-bt);hole.lineTo(r,-t);hole.closePath();floorShape.holes.push(hole);
+ }
+ const geo=new THREE.ShapeGeometry(floorShape);
+ if(!nezukoJoinedFloorMask){
+  nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));
+  nezukoJoinedFloorMask.name='Nezuko_SingleContinuousGroundPlane_WithBuildingCutouts';
+  Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});
+  nezukoJoinedFloorMask.frustumCulled=false;scene.add(nezukoJoinedFloorMask);
+ }else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
+ nezukoJoinedFloorMask.rotation.x=-Math.PI/2;nezukoJoinedFloorMask.position.y=.04;
 }
 
-const chunkSize=64,loadedChunks=new Map();function generateChunk(cx,cz){const key=cx+','+cz;if(loadedChunks.has(key))return;const group=new THREE.Group();group.userData.chunkX=cx;group.userData.chunkZ=cz;for(let i=0;i<12;i++){const x=cx*chunkSize+(Math.random()-.5)*chunkSize,z=cz*chunkSize+(Math.random()-.5)*chunkSize;if(Math.abs(x)<16&&Math.abs(z)<20)continue;const w=5+Math.random()*10,d=5+Math.random()*10,h=8+Math.random()*32;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[Math.floor(Math.random()*4)]);b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;b.userData.navBox=new THREE.Box3().setFromObject(b).expandByVector(new THREE.Vector3(.7,0,.7));group.add(b)}// Per-chunk physical floor mask: building footprints become holes in the walkable surface.
- const floorShape=new THREE.Shape(),minX=cx*chunkSize,minZ=cz*chunkSize;floorShape.moveTo(minX,-minZ);floorShape.lineTo(minX+chunkSize,-minZ);floorShape.lineTo(minX+chunkSize,-(minZ+chunkSize));floorShape.lineTo(minX,-(minZ+chunkSize));floorShape.closePath();
- for(const object of group.children){const b=object.userData.navBox;if(!b)continue;const l=b.min.x,r=b.max.x,t=b.min.z,bt=b.max.z;const hole=new THREE.Path();hole.moveTo(l,-t);hole.lineTo(l,-bt);hole.lineTo(r,-bt);hole.lineTo(r,-t);hole.closePath();floorShape.holes.push(hole)}
- const floorMask=new THREE.Mesh(new THREE.ShapeGeometry(floorShape),new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));floorMask.rotation.x=-Math.PI/2;floorMask.position.y=.04;floorMask.userData.navigationFloorMask=true;floorMask.userData.navigationOnly=true;floorMask.userData.noCollision=true;floorMask.userData.raycastOnly=true;floorMask.frustumCulled=false;group.add(floorMask);group.userData.floorMask=floorMask;
- city.add(group);loadedChunks.set(key,group);nezukoRebuildJoinedFloorMask()}function updateChunks(p){const cx=Math.floor(p.x/chunkSize),cz=Math.floor(p.z/chunkSize);for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++)generateChunk(x,z);for(const [key,g] of loadedChunks){if(Math.abs(g.userData.chunkX-cx)>3||Math.abs(g.userData.chunkZ-cz)>3){city.remove(g);g.traverse(o=>{if(o.isMesh)o.geometry.dispose()});loadedChunks.delete(key);nezukoRebuildJoinedFloorMask()}}}
+const chunkSize=64,loadedChunks=new Map();function generateChunk(cx,cz){const key=cx+','+cz;if(loadedChunks.has(key))return;const group=new THREE.Group();group.userData.chunkX=cx;group.userData.chunkZ=cz;for(let i=0;i<12;i++){const x=cx*chunkSize+(Math.random()-.5)*chunkSize,z=cz*chunkSize+(Math.random()-.5)*chunkSize;if(Math.abs(x)<16&&Math.abs(z)<20)continue;const w=5+Math.random()*10,d=5+Math.random()*10,h=8+Math.random()*32;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[Math.floor(Math.random()*4)]);b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;b.userData.navBox=new THREE.Box3().setFromObject(b).expandByVector(new THREE.Vector3(.7,0,.7));group.add(b)}city.add(group);loadedChunks.set(key,group);nezukoRebuildJoinedFloorMask()}function updateChunks(p){const cx=Math.floor(p.x/chunkSize),cz=Math.floor(p.z/chunkSize);for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++)generateChunk(x,z);for(const [key,g] of loadedChunks){if(Math.abs(g.userData.chunkX-cx)>3||Math.abs(g.userData.chunkZ-cz)>3){city.remove(g);g.traverse(o=>{if(o.isMesh)o.geometry.dispose()});loadedChunks.delete(key);nezukoRebuildJoinedFloorMask()}}}
 
 
 document.getElementById('message').textContent='LOADING CITY…';
