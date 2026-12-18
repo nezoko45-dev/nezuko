@@ -260,14 +260,6 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return {point:new THREE.Vector3(x,.04,z),object:nezukoJoinedFloorMask||null,walkable:true};
  }
  function nezukoMaskUnderfoot(actor){return nezukoMaskContainsPoint(actor,actor.position.x,actor.position.z)}
- function nezukoRaycastMaskRing(actor,radius=1.35,count=16){
-  const p=actor.position;let hits=0;
-  for(let i=0;i<count;i++){
-   const a=i*Math.PI*2/count;
-   if(nezukoMaskContainsPoint(actor,p.x+Math.cos(a)*radius,p.z+Math.sin(a)*radius))hits++;
-  }
-  return {clear:hits===count,hits,total:count,missing:count-hits};
- }
  function nezukoFindNearestRemainingMaskPoint(actor,maxDistance=4.5){
  const p=actor.position;let best=null,bestD=Infinity;
  for(let i=0;i<32;i++){const a=i*Math.PI*2/32,dx=Math.cos(a),dz=Math.sin(a);for(let d=.12;d<=maxDistance;d+=.12){const x=p.x+dx*d,z=p.z+dz*d;if(nezukoMaskContainsPoint(actor,x,z)){if(d<bestD){bestD=d;best={x,z,distance:d}}break}}}
@@ -351,7 +343,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   state.index=0;
  }
  // Test one tangent heading per update; never evaluate both sides in the same frame.
- // A successful heading is locked until the floor-mask ray confirms ground again.
+ // A successful heading stays locked until geometric floor-mask membership is restored.
  const i=state.index;
  const a=Math.atan2(gz,gx)+state.side*offsets[i]*Math.PI/180;
  const best=move(Math.cos(a),Math.sin(a));
@@ -369,7 +361,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  ud.selectedCandidate={x:best.nx,z:best.nz};return true;
 }
 // Nezuko steers from the depth image produced by her own PerspectiveCamera.
- // The active NPC mover uses separate target and floor-mask raycasts.
+ // NPC navigation uses direct geometry checks against the joined floor mask.
  function cameraMoveClear(actor,x,z,radius=.42){
   for(const group of city.children)for(const obstacle of group.children){
    const b=obstacle.userData.navBox;if(!b||b.max.y<=.1)continue;
