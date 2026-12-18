@@ -639,12 +639,17 @@ const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb'
  // Nezuko's own forward-facing perception camera. It is not the player's camera and uses no raycasts.
  nezukoCamera=new THREE.PerspectiveCamera(80,16/9,.1,55);nezukoCamera.name='NezukoPerspectiveCamera';nezukoCamera.position.set(0,2.05,0);nezukoCamera.rotation.y=Math.PI;boss.add(nezukoCamera);
  const spawnPoint=findClearSpawn(player.position,25);updateChunks(spawnPoint);boss.position.copy(findClearSpawn(player.position,25));boss.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});scene.add(boss);
- mixer=new AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===currentAction&&currentState==='attack'){currentAction=null;currentState='idle'}});clips=g.animations;
+ mixer=new AnimationMixer(model);mixer.addEventListener('finished',e=>{if(e.action===currentAction&&currentState==='attack'){currentAction=null;currentState='idle'}});clips=g.animations||[];
  const names=clips.map(c=>c.name);console.log('GLB animation clips:',names);
- function find(pattern){return clips.find(c=>pattern.test(c.name.toLowerCase()))}
-const attackNames=['attack','attack_aoe','attack_aoe2'];const attackClips=attackNames.map(n=>g.animations.find(c=>c.name===n)).filter(Boolean);console.log('Loaded attack clips:',attackClips.map(c=>c.name));
- clips.idle=find(/idle|stand|breath/);clips.walk=find(/walk|run|move/);clips.attack=find(/attack|slash|hit|cast/);clips.die=find(/die|death|dead/);clips.respawn=find(/respawn|revive|rise|appear/);
- play('idle');
+ function find(pattern){return clips.find(c=>pattern.test((c.name||'').toLowerCase()))}
+ const firstUsableClip=clips.find(c=>c&&c.duration>0&&c.tracks?.length);
+ clips.idle=find(/idle|stand|breath|rest|wait|default|base/ )||firstUsableClip;
+ clips.walk=find(/walk|run|move|locomotion|jog/ )||clips.idle;
+ clips.attack=find(/attack|slash|hit|cast/);
+ clips.die=find(/die|death|dead/);
+ clips.respawn=find(/respawn|revive|rise|appear/);
+ console.log('Nezuko animation fallback:',{idle:clips.idle?.name,walk:clips.walk?.name,attack:clips.attack?.name,usable:!!firstUsableClip});
+ if(clips.idle)play('idle');else console.error('Nezuko GLB has no usable animation clips; model will remain in its bind pose.');
  const fireLight=new THREE.PointLight(0xff4a0a,4,10);fireLight.position.y=1.5;boss.add(fireLight);for(let i=0;i<24;i++){const f=new THREE.Mesh(new THREE.SphereGeometry(.09+Math.random()*.08,8,6),new THREE.MeshBasicMaterial({color:i%3===0?0xfff0a0:0xff5412}));boss.add(f);fireOrbit.push({mesh:f,angle:Math.random()*Math.PI*2,radius:.8+Math.random()*1.1,height:.4+Math.random()*2.2,speed:1.5+Math.random()*2.5});}document.getElementById('message').textContent='EXPLORE THE CITY';
 },undefined,e=>{console.error(e);document.getElementById('message').textContent='MODEL LOAD FAILED';});
 function cycleAttack(){const key=attackClipKeys[attackCycleIndex++%attackClipKeys.length];if(clips[key]){play(key);currentState='attack';attackTimer=clips[key].duration;document.getElementById('message').textContent='NEZUKO: '+key;return key}return null}
