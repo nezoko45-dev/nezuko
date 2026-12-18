@@ -141,9 +141,10 @@ function nezukoRebuildJoinedFloorMask(){
  const records=[...loadedChunks.entries()];if(!records.length)return;
  const coords=records.map(([key])=>key.split(',').map(Number)),xs=coords.map(q=>q[0]),zs=coords.map(q=>q[1]),minCX=Math.min(...xs),maxCX=Math.max(...xs),minCZ=Math.min(...zs),maxCZ=Math.max(...zs),minX=minCX*chunkSize,maxX=(maxCX+1)*chunkSize,minZ=minCZ*chunkSize,maxZ=(maxCZ+1)*chunkSize;
  const shape=new THREE.Shape();shape.moveTo(minX,-minZ);shape.lineTo(maxX,-minZ);shape.lineTo(maxX,-maxZ);shape.lineTo(minX,-maxZ);shape.closePath();
- const loaded=new Set(records.map(([k])=>k));
- for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z)){const h=new THREE.Path(),l=x*chunkSize,t=z*chunkSize,r=l+chunkSize,b=t+chunkSize;h.moveTo(l,-t);h.lineTo(l,-b);h.lineTo(r,-b);h.lineTo(r,-t);h.closePath();shape.holes.push(h)}
- for(const [,g] of records)for(const object of g.children){const b=object.userData?.navBox;if(!b)continue;const h=new THREE.Path(),l=b.min.x-.55,r=b.max.x+.55,t=b.min.z-.55,bt=b.max.z+.55;h.moveTo(l,-t);h.lineTo(l,-bt);h.lineTo(r,-bt);h.lineTo(r,-t);h.closePath();shape.holes.push(h)}
+ const loaded=new Set(records.map(([k])=>k)),acceptedHoleRects=[];
+ const addRectHole=(l,t,r,b)=>{if(acceptedHoleRects.some(q=>l<q.r-.015&&r>q.l+.015&&t<q.b-.015&&b>q.t+.015))return;acceptedHoleRects.push({l,t,r,b});const h=new THREE.Path();h.moveTo(l,-t);h.lineTo(l,-b);h.lineTo(r,-b);h.lineTo(r,-t);h.closePath();shape.holes.push(h)};
+ for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z))addRectHole(x*chunkSize,z*chunkSize,(x+1)*chunkSize,(z+1)*chunkSize);
+ for(const [,g] of records)for(const object of g.children){const b=object.userData?.navBox;if(!b)continue;addRectHole(b.min.x-.55,b.min.z-.55,b.max.x+.55,b.max.z+.55)}
  const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,.04,0);
  if(!nezukoJoinedFloorMask){nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));nezukoJoinedFloorMask.name='Nezuko_SingleGroundPlane_WithCutouts';Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});nezukoJoinedFloorMask.frustumCulled=false;scene.add(nezukoJoinedFloorMask)}else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
 }
