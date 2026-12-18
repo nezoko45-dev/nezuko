@@ -235,15 +235,8 @@ function nextCell(start,goal){
 function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(2,Math.ceil(d/.7));for(let i=1;i<steps;i++){const t=i/steps;if(cellBlocked({x:x1+(x2-x1)*t,z:z1+(z2-z1)*t}))return false}return true}
 // Candidate navigation without collision validation: select perimeter points around the
  // nearest obstacle intersecting the actor-to-target corridor, then steer through them.
- let nezukoFloorMasksVisible=false;const nezukoFloorMaskRaycaster=new THREE.Raycaster();function nezukoScreenFloorPosition(camera,sx,sy,floorY){nezukoFloorMaskRaycaster.setFromCamera(new THREE.Vector2(sx,sy),camera);const hit=nezukoJoinedFloorMask?nezukoFloorMaskRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]:null;return hit?hit.point.clone():null}
- const nezukoNavigationRaycaster=null;
- function nezukoRaycastFloor(actor,dx,dz,reach){
-  const p=actor.position,origin=new THREE.Vector3(p.x,p.y+1.45,p.z);
-  nezukoNavigationRaycaster.set(origin,new THREE.Vector3(dx,-.42,dz).normalize());
-  nezukoNavigationRaycaster.near=0;nezukoNavigationRaycaster.far=Math.max(4.2,reach*1.6);
-  return nezukoJoinedFloorMask?nezukoNavigationRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0]||null:null;
- }
- function nezukoRaycastMaskAt(actor,x,z){
+ let nezukoFloorMasksVisible=false;
+ function nezukoMaskContainsPoint(actor,x,z){
   // Query the exact same walkable footprint used to build the joined mask:
   // inside a currently loaded chunk, and outside every building cutout.
   // This avoids unreliable ShapeGeometry ray intersections at triangulated
@@ -266,18 +259,18 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   }
   return {point:new THREE.Vector3(x,.04,z),object:nezukoJoinedFloorMask||null,walkable:true};
  }
- function nezukoRaycastMaskUnderfoot(actor){return nezukoRaycastMaskAt(actor,actor.position.x,actor.position.z)}
+ function nezukoMaskUnderfoot(actor){return nezukoMaskContainsPoint(actor,actor.position.x,actor.position.z)}
  function nezukoRaycastMaskRing(actor,radius=1.35,count=16){
   const p=actor.position;let hits=0;
   for(let i=0;i<count;i++){
    const a=i*Math.PI*2/count;
-   if(nezukoRaycastMaskAt(actor,p.x+Math.cos(a)*radius,p.z+Math.sin(a)*radius))hits++;
+   if(nezukoMaskContainsPoint(actor,p.x+Math.cos(a)*radius,p.z+Math.sin(a)*radius))hits++;
   }
   return {clear:hits===count,hits,total:count,missing:count-hits};
  }
  function nezukoFindNearestRemainingMaskPoint(actor,maxDistance=4.5){
  const p=actor.position;let best=null,bestD=Infinity;
- for(let i=0;i<32;i++){const a=i*Math.PI*2/32,dx=Math.cos(a),dz=Math.sin(a);for(let d=.12;d<=maxDistance;d+=.12){const x=p.x+dx*d,z=p.z+dz*d;if(nezukoRaycastMaskAt(actor,x,z)){if(d<bestD){bestD=d;best={x,z,distance:d}}break}}}
+ for(let i=0;i<32;i++){const a=i*Math.PI*2/32,dx=Math.cos(a),dz=Math.sin(a);for(let d=.12;d<=maxDistance;d+=.12){const x=p.x+dx*d,z=p.z+dz*d;if(nezukoMaskContainsPoint(actor,x,z)){if(d<bestD){bestD=d;best={x,z,distance:d}}break}}}
  return best;
 }
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
@@ -285,7 +278,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  if(dt2<=0||speed<=0||dist<.02)return false;
  const gx=dx/dist,gz=dz/dist,targetHit=null;
  const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedHeading:null});
- const underfoot=nezukoRaycastMaskUnderfoot(obj);
+ const underfoot=nezukoMaskUnderfoot(obj);
  const offsets=[35,65,90,125,155,180];
  // Off-mask recovery is distinct from ordinary detouring: aim at the nearest
  // surviving walkable mask point and keep that heading until the mask is regained.
@@ -295,7 +288,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   const rx=Math.cos(state.recoveryHeading),rz=Math.sin(state.recoveryHeading),amount=Math.min(speed*dt2,Math.max(.08,dist)),nx=p.x+rx*amount,nz=p.z+rz*amount;
   if(!cameraMoveClear(obj,nx,nz,.48)||!nezukoTrailSegmentClear(obj,p.x,p.z,nx,nz,.48)){state.recoveryHeading=null;ud.navigationMode='OFF_MASK_RECOVERY_BLOCKED';return false}
   p.x=nx;p.z=nz;obj.rotation.y=Math.atan2(rx,rz);ud.navigationMode='OFF_MASK_RETURN_TO_REMAINING_MASK';ud.selectedCandidate={x:nx,z:nz};
-  if(nezukoRaycastMaskAt(obj,p.x,p.z)){state.recoveryHeading=null;state.lockedHeading=null;state.side=0;state.index=0}
+  if(nezukoMaskContainsPoint(obj,p.x,p.z)){state.recoveryHeading=null;state.lockedHeading=null;state.side=0;state.index=0}
   return true;
  }
  state.recoveryHeading=null;
@@ -310,11 +303,11 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   let reachedMask=!startedOffMask,segmentOnMask=true;
   const samples=Math.max(2,Math.ceil(amount/.2));
   for(let s=1;s<=samples;s++){
-   const t=s/samples,walkable=!!nezukoRaycastMaskAt(obj,p.x+(nx-p.x)*t,p.z+(nz-p.z)*t);
+   const t=s/samples,walkable=!!nezukoMaskContainsPoint(obj,p.x+(nx-p.x)*t,p.z+(nz-p.z)*t);
    if(walkable)reachedMask=true;
    else if(reachedMask||!startedOffMask){segmentOnMask=false;break;}
   }
-  if(!segmentOnMask||!reachedMask||!nezukoRaycastMaskAt(obj,nx,nz))return null;
+  if(!segmentOnMask||!reachedMask||!nezukoMaskContainsPoint(obj,nx,nz))return null;
   if(!cameraMoveClear(obj,nx,nz,.48))return null;
   return {x:vx,z:vz,nx,nz,onMask:true};
  };
@@ -333,12 +326,12 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   }
   const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz);
   state.lockPending=false;
-  if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_CORNER_TANGENT_LOCKED';ud.selectedCandidate={x:p.x,z:p.z};return true}
+  if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='GEOMETRY_CORNER_TANGENT_LOCKED';ud.selectedCandidate={x:p.x,z:p.z};return true}
   // A locked heading can meet the next face of an L-shaped corner. Advance
   // farther along the SAME selected side; never test or blend the opposite side.
   state.lockedHeading=null;
   state.index=Math.min(state.index+1,offsets.length-1);
-  ud.navigationMode='RAYCAST_CORNER_TANGENT_RESELECT';
+  ud.navigationMode='GEOMETRY_CORNER_TANGENT_RESELECT';
  }
  if(underfoot){
   // While the actor is on the mask, pursue the target directly whenever
@@ -346,7 +339,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   const direct=move(gx,gz);
   if(direct){
    p.x=direct.nx;p.z=direct.nz;state.side=0;state.index=0;
-   obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='RAYCAST_DIRECT';
+   obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='GEOMETRY_DIRECT';
    ud.selectedCandidate={x:p.x,z:p.z};return true;
   }
  }
@@ -366,13 +359,13 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
   // Never reverse tangent sides while off the floor mask. Exhausting this
   // side's probe angles holds the final angle; the side resets only on mask hit.
   state.index=Math.min(state.index+1,offsets.length-1);
-  ud.selectedCandidate=null;ud.navigationMode='RAYCAST_TANGENT_SIDE_LOCKED_SEARCH';return false;
+  ud.selectedCandidate=null;ud.navigationMode='GEOMETRY_TANGENT_SIDE_LOCKED_SEARCH';return false;
  }
  state.lockedHeading=Math.atan2(best.z,best.x);state.lockPending=true;
  p.x=best.nx;p.z=best.nz;
  const yaw=Math.atan2(best.x,best.z),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
  obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*dt2,5.2*dt2);
- ud.navigationMode='RAYCAST_TANGENT_'+(state.side>0?'LEFT':'RIGHT');
+ ud.navigationMode='GEOMETRY_TANGENT_'+(state.side>0?'LEFT':'RIGHT');
  ud.selectedCandidate={x:best.nx,z:best.nz};return true;
 }
 // Nezuko steers from the depth image produced by her own PerspectiveCamera.
