@@ -275,15 +275,17 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  // A full ring of downward probes detects nearby floor-mask cutouts before
  // Nezuko's center point reaches the edge.
  const maskRing=nezukoRaycastMaskRing(obj,1.35,16);
- const move=(vx,vz)=>{
+ const move=(vx,vz,allowOffMask=false)=>{
   const amount=Math.min(speed*dt2,Math.min(3.2,Math.max(.75,dist)));
   if(amount<.02)return null;
   const nx=p.x+vx*amount,nz=p.z+vz*amount;
-  // Test the exact destination vertically; an angled forward ray can pass
-  // over a cutout and hit the floor on its far side.
-  if(!nezukoRaycastMaskAt(obj,nx,nz))return null;
+  // Exact vertical destination probe. During a cutout detour, do not freeze
+  // merely because the destination is still off-mask: nearby ring hits prove
+  // that walkable floor remains beside the edge, so keep following the tangent.
+  const destinationOnMask=!!nezukoRaycastMaskAt(obj,nx,nz);
+  if(!destinationOnMask&&!(allowOffMask&&!maskRing.clear&&maskRing.hits>0))return null;
   if(!cameraMoveClear(obj,nx,nz,.48))return null;
-  return {x:vx,z:vz,nx,nz};
+  return {x:vx,z:vz,nx,nz,onMask:destinationOnMask};
  };
  if(state.lockedHeading!==null){
   // Tangent-side lock exists only while Nezuko is OFF the floor mask.
@@ -298,7 +300,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    }
    ud.navigationMode='RAYCAST_ON_MASK_BLOCKED';return false;
   }
-  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz);
+  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz,true);
   state.lockPending=false;
   if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_OFF_MASK_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}
   ud.navigationMode='RAYCAST_OFF_MASK_LOCKED_BLOCKED';return false;
@@ -328,7 +330,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  // A successful heading is locked until the floor-mask ray confirms ground again.
  const i=state.index;
  const a=Math.atan2(gz,gx)+state.side*offsets[i]*Math.PI/180;
- const best=move(Math.cos(a),Math.sin(a));
+ const best=move(Math.cos(a),Math.sin(a),true);
  if(!best){
   // Never reverse tangent sides while off the floor mask. Exhausting this
   // side's probe angles holds the final angle; the side resets only on mask hit.
