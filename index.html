@@ -217,8 +217,11 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   ud.candidateRayCandidates=[];
   // Sweep one continuous horizontal line of screen positions. Each screen position
   // is projected directly onto the floor; there is no 2D sample grid or world grid.
-  const screenY=-.78,screenStep=.02,requested=Math.min(3.2,Math.max(.65,dist));
-  for(let sx=-.98;sx<=.9801;sx+=screenStep){
+  const screenStep=.06,requested=Math.min(3.2,Math.max(.65,dist));
+  // Scan the full 2D normalized screen; each valid downward pixel is projected
+  // onto the floor and independently checked for a clear swept movement path.
+  for(let screenY=-.98;screenY<=.9801;screenY+=screenStep){
+   for(let sx=-.98;sx<=.9801;sx+=screenStep){
    const floorPoint=nezukoScreenFloorPosition(cam,sx,screenY,p.y);
    if(!floorPoint)continue;
    const vx=floorPoint.x-p.x,vz=floorPoint.z-p.z,len=Math.hypot(vx,vz);
@@ -235,6 +238,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
    const alignment=nx*gx+nz*gz;
    const score=alignment*2.2+Math.min(1,clear/requested)*1.4+(1-Math.abs(sx)*.22)*.12;
    if(score>scoreBest){scoreBest=score;best={x:nx,z:nz,reach:clear,screenX:sx,screenY};}
+   }
   }
   ud.nezukoWorldSamplePositions=[];
   ud.nezukoWorldSampleQueue=[];
