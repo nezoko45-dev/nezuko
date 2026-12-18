@@ -332,7 +332,6 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  if(state.lockedHeading!==null&&moveHeading(state.lockedHeading)){ud.navigationMode='OFF_MASK_FLOOR_RAY_TANGENT_RECOVERY';return true;}
  ud.navigationMode='OFF_MASK_NO_FLOOR_RAY_FOUND';return false;
 }
-}
 
 function smoothAgentMouseLook(cam,ud,point,dt,initialYaw){
  const state=ud.agentMouseLook||(ud.agentMouseLook={yaw:Number.isFinite(cam.rotation.y)?cam.rotation.y:initialYaw,pitch:Number.isFinite(cam.rotation.x)?cam.rotation.x:-.08});
