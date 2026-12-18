@@ -222,43 +222,53 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return nezukoTargetRaycaster.intersectObject(city,true).find(h=>h.object.userData.navBox)||null;
  }
  function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
-  const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
-  if(dt2<=0||speed<=0||dist<.02)return false;
-  const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
-  const directions=[];
-  if(!targetHit){
-   const direct=nezukoRaycastFloor(obj,gx,gz,Math.min(8,dist));
-   if(direct)directions.push({x:gx,z:gz,priority:1});
+ const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
+ if(dt2<=0||speed<=0||dist<.02)return false;
+ const gx=dx/dist,gz=dz/dist,targetHit=nezukoRaycastTarget(obj,tx,tz);
+ const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:0,index:0});
+ const move=(vx,vz)=>{
+  const floor=nezukoRaycastFloor(obj,vx,vz,Math.min(3.2,Math.max(.75,dist)));
+  if(!floor)return null;
+  const amount=Math.min(speed*dt2,Math.hypot(floor.point.x-p.x,floor.point.z-p.z));
+  if(amount<.02)return null;
+  const nx=p.x+vx*amount,nz=p.z+vz*amount;
+  if(!cameraMoveClear(obj,nx,nz,.48))return null;
+  return {x:vx,z:vz,nx,nz};
+ };
+ if(!targetHit){
+  const direct=move(gx,gz);
+  if(direct){
+   p.x=direct.nx;p.z=direct.nz;state.side=0;state.index=0;
+   obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='RAYCAST_DIRECT';
+   ud.selectedCandidate={x:p.x,z:p.z};return true;
   }
-  if(targetHit?.face){
-   const normal=targetHit.face.normal.clone().transformDirection(targetHit.object.matrixWorld);
-   directions.push({x:-normal.z,z:normal.x},{x:normal.z,z:-normal.x});
-  }
-  const base=Math.atan2(gz,gx);
-  for(const degrees of [35,-35,65,-65,90,-90,125,-125,155,-155,180]){
-   const a=base+degrees*Math.PI/180;directions.push({x:Math.cos(a),z:Math.sin(a)});
-  }
-  let best=null,bestScore=-Infinity;
-  const requested=Math.min(3.2,Math.max(.75,dist));
-  for(const v of directions){
-   const len=Math.hypot(v.x,v.z)||1,vx=v.x/len,vz=v.z/len;
-   const floor=nezukoRaycastFloor(obj,vx,vz,requested);if(!floor)continue;
-   const amount=Math.min(speed*dt2,requested,Math.max(.18,Math.hypot(floor.point.x-p.x,floor.point.z-p.z)));
-   if(amount<.02)continue;
-   const nx=p.x+vx*amount,nz=p.z+vz*amount;
-   if(!cameraMoveClear(obj,nx,nz,.48))continue;
-   const progress=vx*gx+vz*gz,score=progress*2.4+amount*.2+(v.priority||0)*.12;
-   if(score>bestScore){bestScore=score;best={x:vx,z:vz,amount,nx,nz}}
-  }
-  if(!best){obj.userData.selectedCandidate=null;obj.userData.navigationMode='RAYCAST_TANGENT_BLOCKED';return false}
-  p.x=best.nx;p.z=best.nz;
-  const yaw=Math.atan2(best.x,best.z),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
-  obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*dt2,5.2*dt2);
-  obj.userData.navigationMode=targetHit?'RAYCAST_TANGENT':'RAYCAST_DIRECT';
-  obj.userData.selectedCandidate={x:best.nx,z:best.nz};
-  return true;
  }
- // Nezuko steers from the depth image produced by her own PerspectiveCamera.
+ const offsets=[35,65,90,125,155,180];
+ if(!state.side){
+  if(targetHit?.face){
+   const n=targetHit.face.normal.clone().transformDirection(targetHit.object.matrixWorld);
+   const cross=gx*n.z-gz*n.x;state.side=cross>=0?1:-1;
+  }else state.side=1;
+  state.index=0;
+ }
+ const testSide=side=>{
+  for(let i=state.index;i<offsets.length;i++){
+   const a=Math.atan2(gz,gx)+side*offsets[i]*Math.PI/180;
+   const candidate=move(Math.cos(a),Math.sin(a));
+   if(candidate){state.side=side;state.index=i;return candidate}
+  }
+  return null;
+ };
+ let best=testSide(state.side);
+ if(!best){state.side=-state.side;state.index=0;best=testSide(state.side)}
+ if(!best){ud.selectedCandidate=null;ud.navigationMode='RAYCAST_TANGENT_BLOCKED';return false}
+ p.x=best.nx;p.z=best.nz;
+ const yaw=Math.atan2(best.x,best.z),delta=Math.atan2(Math.sin(yaw-obj.rotation.y),Math.cos(yaw-obj.rotation.y));
+ obj.rotation.y+=THREE.MathUtils.clamp(delta,-5.2*dt2,5.2*dt2);
+ ud.navigationMode='RAYCAST_TANGENT_'+(state.side>0?'LEFT':'RIGHT');
+ ud.selectedCandidate={x:best.nx,z:best.nz};return true;
+}
+// Nezuko steers from the depth image produced by her own PerspectiveCamera.
  // The active NPC mover uses separate target and floor-mask raycasts.
  function cameraMoveClear(actor,x,z,radius=.42){
   for(const group of city.children)for(const obstacle of group.children){
