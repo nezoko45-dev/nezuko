@@ -293,17 +293,24 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  // Nezuko's center point reaches the edge.
  const maskRing=nezukoRaycastMaskRing(obj,1.35,16);
  const offsets=[35,65,90,125,155,180];
- const move=(vx,vz,allowOffMask=false)=>{
+ const move=(vx,vz)=>{
   const amount=Math.min(speed*dt2,Math.min(3.2,Math.max(.75,dist)));
   if(amount<.02)return null;
   const nx=p.x+vx*amount,nz=p.z+vz*amount;
-  // Exact vertical destination probe. During a cutout detour, do not freeze
-  // merely because the destination is still off-mask: nearby ring hits prove
-  // that walkable floor remains beside the edge, so keep following the tangent.
-  const destinationOnMask=!!nezukoRaycastMaskAt(obj,nx,nz);
-  if(!destinationOnMask&&!(allowOffMask&&!maskRing.clear&&maskRing.hits>0))return null;
+  // Keep every movement step on the remaining walkable floor mask. A ring
+  // hit is only evidence that floor exists nearby; it must never authorize
+  // crossing a cutout or stepping off the mask.
+  const startedOffMask=!underfoot;
+  let reachedMask=!startedOffMask,segmentOnMask=true;
+  const samples=Math.max(2,Math.ceil(amount/.2));
+  for(let s=1;s<=samples;s++){
+   const t=s/samples,walkable=!!nezukoRaycastMaskAt(obj,p.x+(nx-p.x)*t,p.z+(nz-p.z)*t);
+   if(walkable)reachedMask=true;
+   else if(reachedMask||!startedOffMask){segmentOnMask=false;break;}
+  }
+  if(!segmentOnMask||!reachedMask||!nezukoRaycastMaskAt(obj,nx,nz))return null;
   if(!cameraMoveClear(obj,nx,nz,.48))return null;
-  return {x:vx,z:vz,nx,nz,onMask:destinationOnMask};
+  return {x:vx,z:vz,nx,nz,onMask:true};
  };
  if(state.lockedHeading!==null){
   // Reaching the floor mask is not enough to release a tangent at a building
@@ -318,7 +325,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
     ud.selectedCandidate={x:p.x,z:p.z};return true;
    }
   }
-  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz,true);
+  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz);
   state.lockPending=false;
   if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_CORNER_TANGENT_LOCKED';ud.selectedCandidate={x:p.x,z:p.z};return true}
   // A locked heading can meet the next face of an L-shaped corner. Advance
@@ -348,7 +355,7 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
  // A successful heading is locked until the floor-mask ray confirms ground again.
  const i=state.index;
  const a=Math.atan2(gz,gx)+state.side*offsets[i]*Math.PI/180;
- const best=move(Math.cos(a),Math.sin(a),true);
+ const best=move(Math.cos(a),Math.sin(a));
  if(!best){
   // Never reverse tangent sides while off the floor mask. Exhausting this
   // side's probe angles holds the final angle; the side resets only on mask hit.
