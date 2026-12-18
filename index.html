@@ -275,12 +275,20 @@ function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.ma
   return {x:vx,z:vz,nx,nz};
  };
  if(state.lockedHeading!==null){
-  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading);
-  if(state.lockPending){state.lockPending=false;const first=move(vx,vz);if(first){p.x=first.nx;p.z=first.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}}
-  if(underfoot){state.lockedHeading=null;state.side=0;state.index=0;state.lockPending=false}
-  else{const locked=move(vx,vz);if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}ud.navigationMode='RAYCAST_LOCKED_BLOCKED';return false}
+  // Keep the selected tangent until the forward step onto the target becomes
+  // walkable again. Being over valid floor underfoot is not enough to release it.
+  const direct=underfoot?move(gx,gz):null;
+  if(direct){
+   p.x=direct.nx;p.z=direct.nz;state.lockedHeading=null;state.lockPending=false;state.side=0;state.index=0;
+   obj.rotation.y=Math.atan2(gx,gz);ud.navigationMode='RAYCAST_DIRECT';
+   ud.selectedCandidate={x:p.x,z:p.z};return true;
+  }
+  const vx=Math.cos(state.lockedHeading),vz=Math.sin(state.lockedHeading),locked=move(vx,vz);
+  state.lockPending=false;
+  if(locked){p.x=locked.nx;p.z=locked.nz;obj.rotation.y=Math.atan2(vx,vz);ud.navigationMode='RAYCAST_LOCKED_TANGENT';ud.selectedCandidate={x:p.x,z:p.z};return true}
+  ud.navigationMode='RAYCAST_LOCKED_BLOCKED';return false;
  }
- if(underfoot&&!targetHit){
+ if(underfoot){
   const direct=move(gx,gz);
   if(direct){
    p.x=direct.nx;p.z=direct.nz;state.side=0;state.index=0;
