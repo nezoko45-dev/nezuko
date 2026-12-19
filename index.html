@@ -347,9 +347,34 @@ function nezukoGetBlueMeshNav(){
 }
 function nezukoBlueTriangleAt(x,z,nav){for(const id of nav.grid.get(Math.floor(x/nav.cell)+','+Math.floor(z/nav.cell))||[]){const n=nav.nodes[id],[a,b,c]=n.tri,den=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(den)<1e-10)continue;const u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/den,v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/den,w=1-u-v;if(u>=-1e-5&&v>=-1e-5&&w>=-1e-5)return id}return -1}
 function nezukoBlueNearestTriangle(x,z,nav){let id=-1,best=Infinity;for(const n of nav.nodes){const d=(n.x-x)**2+(n.z-z)**2;if(d<best){best=d;id=n.id}}return id}
+const nezukoFixedRayAnchors=new WeakMap();
+function nezukoFixedMaskRayGuide(actor,targetX,targetZ){
+ const p=actor.position,spacing=3.5,gx=Math.round(p.x/spacing),gz=Math.round(p.z/spacing),dx=targetX-p.x,dz=targetZ-p.z,dist=Math.hypot(dx,dz);if(dist<.001)return null;
+ let anchors=nezukoFixedRayAnchors.get(actor);if(!anchors)nezukoFixedRayAnchors.set(actor,anchors=new Map());
+ const active=new Set(),candidates=[];
+ for(let oz=-2;oz<=2;oz++)for(let ox=-2;ox<=2;ox++){
+  const ax=gx+ox,az=gz+oz,x=ax*spacing,z=az*spacing;if(Math.hypot(x-p.x,z-p.z)>7.25)continue;
+  const key=ax+','+az;active.add(key);let anchor=anchors.get(key);
+  if(!anchor){const hit=nezukoFloorMaskRayHit(x,z,actor);if(!hit)continue;anchor={x:hit.x,y:hit.y,z:hit.z};anchors.set(key,anchor)}
+  const rx=p.x-anchor.x,rz=p.z-anchor.z,len=Math.hypot(rx,rz);if(len<.2)continue;
+  const vx=-rx/len,vz=-rz/len,progress=(vx*dx+vz*dz)/dist;if(progress<=.04)continue;
+  candidates.push({vx,vz,len,score:progress*len});
+ }
+ for(const key of anchors.keys())if(!active.has(key))anchors.delete(key);
+ candidates.sort((a,b)=>b.score-a.score);
+ for(const c of candidates){
+  const d=Math.min(3.5,c.len),x=p.x+c.vx*d,z=p.z+c.vz*d;
+  if(!nezukoMaskTargetRayClear(p.x,p.z,x,z,p.y||0))continue;
+  let blocked=false;
+  for(const group of city.children)for(const object of group.children){const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;const cx=Math.max(b.min.x,Math.min(x,b.max.x)),cz=Math.max(b.min.z,Math.min(z,b.max.z));if(Math.hypot(x-cx,z-cz)<.68){blocked=true;break}}
+  if(blocked)continue;
+  return {x:c.vx,z:c.vz};
+ }
+ return null;
+}
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.001)return false;
- const fx=dx/dist,fz=dz/dist,lx=-fz,lz=fx,nearby=[];
+ const rayGuide=nezukoFixedMaskRayGuide(obj,tx,tz),fx=rayGuide?.x??dx/dist,fz=rayGuide?.z??dz/dist,lx=-fz,lz=fx,nearby=[];
  for(const group of city.children)for(const object of group.children){const b=object.userData.navBox;if(!b||b.max.y<=.1)continue;const cx=Math.max(b.min.x,Math.min(p.x,b.max.x)),cz=Math.max(b.min.z,Math.min(p.z,b.max.z)),d=Math.hypot(cx-p.x,cz-p.z);if(d>9)continue;const ox=(b.min.x+b.max.x)*.5-p.x,oz=(b.min.z+b.max.z)*.5-p.z,forward=ox*fx+oz*fz,side=ox*lx+oz*lz;if(forward>=-1.25)nearby.push({b,d,side})}
  let left=null,right=null;for(const q of nearby){if(q.side>0&&(!left||q.d<left.d))left=q;else if(q.side<0&&(!right||q.d<right.d))right=q}
  let vx=fx,vz=fz,mode='MIDPOINT_CHASE';
