@@ -350,12 +350,12 @@ function nezukoBlueNearestTriangle(x,z,nav){let id=-1,best=Infinity;for(const n 
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const nav=nezukoGetBlueMeshNav(),p=obj.position,fd=Math.max(0,Math.min(dt,.05));if(!nav||fd<=0||speed<=0)return false;
  const state=obj.userData.blueMeshFollow||(obj.userData.blueMeshFollow={current:-1,next:-1,previous:-1,edge:null});
- let current=nezukoBlueTriangleAt(p.x,p.z,nav);if(current<0)current=state.current>=0?state.current:nezukoBlueNearestTriangle(p.x,p.z,nav);
+ let current=nezukoBlueTriangleAt(p.x,p.z,nav);if(state.current>=0&&state.lastEdge&&current===state.previous&&Math.hypot(p.x-state.lastEdge.x,p.z-state.lastEdge.z)<.35)current=state.current;if(current<0)current=state.current>=0?state.current:nezukoBlueNearestTriangle(p.x,p.z,nav);
  const targetId=nezukoBlueTriangleAt(tx,tz,nav),goal=nav.nodes[targetId>=0?targetId:nezukoBlueNearestTriangle(tx,tz,nav)];if(current<0||!goal)return false;
  if(state.current!==current){state.current=current;state.next=-1;state.edge=null}
  if(current===goal.id){state.next=-1;state.edge=null;const dx=tx-p.x,dz=tz-p.z,d=Math.hypot(dx,dz);if(d<.02)return false;const step=Math.min(speed*fd,d),vx=dx/d,vz=dz/d;p.x+=vx*step;p.z+=vz*step;obj.rotation.y=Math.atan2(vx,vz);obj.userData.navigationMode='BLUE_MESH_TARGET_TRIANGLE';obj.userData.selectedCandidate={x:p.x,z:p.z};return true}
  if(state.next<0||!nav.nodes[current].edges.some(e=>e.id===state.next)){let best=null,bestScore=Infinity;for(const e of nav.nodes[current].edges){const n=nav.nodes[e.id],score=Math.hypot(n.x-goal.x,n.z-goal.z)+(e.id===state.previous?.35:0);if(score<bestScore){bestScore=score;best=e}}if(!best)return false;state.next=best.id;state.edge={x:best.x,z:best.z}}
- const dx=state.edge.x-p.x,dz=state.edge.z-p.z,d=Math.hypot(dx,dz);if(d<=Math.max(.12,speed*fd)){p.x=state.edge.x;p.z=state.edge.z;state.previous=current;state.current=state.next;state.next=-1;state.edge=null;obj.userData.navigationMode='BLUE_MESH_NEXT_TRIANGLE';return true}
+ const dx=state.edge.x-p.x,dz=state.edge.z-p.z,d=Math.hypot(dx,dz);if(d<=Math.max(.12,speed*fd)){p.x=state.edge.x;p.z=state.edge.z;state.previous=current;state.lastEdge=state.edge;state.current=state.next;state.next=-1;state.edge=null;obj.userData.navigationMode='BLUE_MESH_NEXT_TRIANGLE';return true}
  const step=Math.min(speed*fd,d),vx=dx/d,vz=dz/d;p.x+=vx*step;p.z+=vz*step;obj.rotation.y=Math.atan2(vx,vz);obj.userData.navigationMode='BLUE_MESH_TRIANGLE_FOLLOW';obj.userData.selectedCandidate={x:p.x,z:p.z};return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
