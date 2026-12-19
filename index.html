@@ -330,63 +330,38 @@ function nezukoResolveMaskTarget(actor,targetX,targetZ){
  if(!best)return null;
  const resolved={x:best.x,z:best.z,onMask:false,sourceX:targetX,sourceZ:targetZ};actor.userData.maskTargetCache=resolved;return resolved;
 }
+let nezukoBlueMeshNav=null;
+function nezukoGetBlueMeshNav(){
+ const mesh=nezukoJoinedFloorMask;if(!mesh?.geometry?.attributes?.position)return null;
+ mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index,stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
+ if(nezukoBlueMeshNav?.mesh===mesh&&nezukoBlueMeshNav.stamp===stamp)return nezukoBlueMeshNav;
+ const nodes=[],edgeMap=new Map(),cell=2,grid=new Map(),keyEdge=(a,b)=>{const p=[Math.round(a.x*1000),Math.round(a.z*1000)],q=[Math.round(b.x*1000),Math.round(b.z*1000)];return p[0]<q[0]||p[0]===q[0]&&p[1]<=q[1]?p.join(',')+'|'+q.join(','):q.join(',')+'|'+p.join(',')};
+ const count=ix?ix.count:a.count;
+ for(let i=0;i+2<count;i+=3){const tri=[];for(let k=0;k<3;k++){const vi=ix?ix.getX(i+k):i+k;tri.push(new THREE.Vector3().fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld))}
+  const [p,q,r]=tri;if(Math.abs((q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x))<1e-8)continue;
+  const n={id:nodes.length,tri,x:(p.x+q.x+r.x)/3,z:(p.z+q.z+r.z)/3,edges:[],minX:Math.min(p.x,q.x,r.x),maxX:Math.max(p.x,q.x,r.x),minZ:Math.min(p.z,q.z,r.z),maxZ:Math.max(p.z,q.z,r.z)};nodes.push(n);
+  for(const [u,v] of [[p,q],[q,r],[r,p]]){const key=keyEdge(u,v),old=edgeMap.get(key),mx=(u.x+v.x)/2,mz=(u.z+v.z)/2;if(old!==undefined){nodes[old].edges.push({id:n.id,x:mx,z:mz});n.edges.push({id:old,x:mx,z:mz})}else edgeMap.set(key,n.id)}
+  for(let x=Math.floor(n.minX/cell);x<=Math.floor(n.maxX/cell);x++)for(let z=Math.floor(n.minZ/cell);z<=Math.floor(n.maxZ/cell);z++){const k=x+','+z;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(n.id)}
+ }
+ return nezukoBlueMeshNav={mesh,stamp,nodes,grid,cell};
+}
+function nezukoBlueTriangleAt(x,z,nav){for(const id of nav.grid.get(Math.floor(x/nav.cell)+','+Math.floor(z/nav.cell))||[]){const n=nav.nodes[id],[a,b,c]=n.tri,den=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(den)<1e-10)continue;const u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/den,v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/den,w=1-u-v;if(u>=-1e-5&&v>=-1e-5&&w>=-1e-5)return id}return -1}
+function nezukoBlueNearestTriangle(x,z,nav){let id=-1,best=Infinity;for(const n of nav.nodes){const d=(n.x-x)**2+(n.z-z)**2;if(d<best){best=d;id=n.id}}return id}
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
- const p=obj.position,dt2=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
- if(dt2<=0||speed<=0||dist<.02)return false;
- const ud=obj.userData||(obj.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedHeading:null});
- const maskTarget=nezukoResolveMaskTarget(obj,tx,tz),navX=maskTarget?maskTarget.x:tx,navZ=maskTarget?maskTarget.z:tz,navDx=navX-p.x,navDz=navZ-p.z,navDist=Math.hypot(navDx,navDz);
- const underfoot=!!nezukoFloorMaskPointAt(p.x,p.z,p.y||0),targetYaw=Math.atan2(navDx,navDz),targetRayClear=nezukoMaskTargetRayClear(p.x,p.z,navX,navZ,p.y||0),amount=Math.min(speed*dt2,Math.max(.08,navDist-.8));
- const moveHeading=yaw=>{
-  const nx=p.x+Math.sin(yaw)*amount,nz=p.z+Math.cos(yaw)*amount;
-  if(!cameraMoveClear(obj,nx,nz,.48)||!nezukoTrailSegmentClear(obj,p.x,p.z,nx,nz,.48))return false;
-  const floorSteps=Math.max(2,Math.ceil(amount/.16));for(let k=1;k<=floorSteps;k++){const t=k/floorSteps;if(!nezukoFloorMaskRayHit(p.x+(nx-p.x)*t,p.z+(nz-p.z)*t,obj))return false;}
-  p.x=nx;p.z=nz;obj.rotation.y=yaw;ud.selectedCandidate={x:nx,z:nz};return true;
- };
- if(underfoot){
-  ud.lastValidMaskPosition={x:p.x,z:p.z};state.maskOn=true;
-  if(state.hasBeenOffMask){state.hasBeenOffMask=false;state.lockedHeading=null;state.index=0;}
-  if(state.lockedHeading!==null){
-   const direct=targetRayClear&&moveHeading(targetYaw);
-   if(direct){state.directClearFrames=(state.directClearFrames||0)+1;if(state.directClearFrames>=3){state.lockedHeading=null;state.directClearFrames=0;state.side=1;ud.navigationMode='FLOOR_MASK_RAY_DIRECT';return true;}}
-   else state.directClearFrames=0;
-   if(moveHeading(state.lockedHeading)){ud.navigationMode='FLOOR_MASK_EDGE_TANGENT_LOCKED';return true;}
-   state.index=Math.min((state.index||0)+1,6);state.lockedHeading=null;
-  }else if(targetRayClear&&moveHeading(targetYaw)){ud.navigationMode='FLOOR_MASK_RAY_DIRECT';return true;}
-  state.hasBeenOffMask=true;
-  const tangent=nezukoFloorMaskTangentYaw(obj,targetYaw);
-  if(tangent!==null&&moveHeading(tangent)){state.lockedHeading=tangent;ud.navigationMode='FLOOR_MASK_EDGE_TANGENT_LOCKED';return true;}
-  ud.navigationMode='FLOOR_MASK_NO_TANGENT_RAY';return false;
- }
- state.maskOn=false;state.hasBeenOffMask=true;
- if(state.lockedHeading===null){const tangent=nezukoFloorMaskTangentYaw(obj,targetYaw);if(tangent!==null)state.lockedHeading=tangent;}
- if(state.lockedHeading!==null&&moveHeading(state.lockedHeading)){ud.navigationMode='OFF_MASK_FLOOR_RAY_TANGENT_RECOVERY';return true;}
- ud.navigationMode='OFF_MASK_NO_FLOOR_RAY_FOUND';return false;
+ const nav=nezukoGetBlueMeshNav(),p=obj.position,fd=Math.max(0,Math.min(dt,.05));if(!nav||fd<=0||speed<=0)return false;
+ const state=obj.userData.blueMeshFollow||(obj.userData.blueMeshFollow={current:-1,next:-1,previous:-1,edge:null});
+ let current=nezukoBlueTriangleAt(p.x,p.z,nav);if(current<0)current=state.current>=0?state.current:nezukoBlueNearestTriangle(p.x,p.z,nav);
+ const targetId=nezukoBlueTriangleAt(tx,tz,nav),goal=nav.nodes[targetId>=0?targetId:nezukoBlueNearestTriangle(tx,tz,nav)];if(current<0||!goal)return false;
+ if(state.current!==current){state.current=current;state.next=-1;state.edge=null}
+ if(current===goal.id){state.next=-1;state.edge=null;const dx=tx-p.x,dz=tz-p.z,d=Math.hypot(dx,dz);if(d<.02)return false;const step=Math.min(speed*fd,d),vx=dx/d,vz=dz/d;p.x+=vx*step;p.z+=vz*step;obj.rotation.y=Math.atan2(vx,vz);obj.userData.navigationMode='BLUE_MESH_TARGET_TRIANGLE';obj.userData.selectedCandidate={x:p.x,z:p.z};return true}
+ if(state.next<0||!nav.nodes[current].edges.some(e=>e.id===state.next)){let best=null,bestScore=Infinity;for(const e of nav.nodes[current].edges){const n=nav.nodes[e.id],score=Math.hypot(n.x-goal.x,n.z-goal.z)+(e.id===state.previous?.35:0);if(score<bestScore){bestScore=score;best=e}}if(!best)return false;state.next=best.id;state.edge={x:best.x,z:best.z}}
+ const dx=state.edge.x-p.x,dz=state.edge.z-p.z,d=Math.hypot(dx,dz);if(d<=Math.max(.12,speed*fd)){p.x=state.edge.x;p.z=state.edge.z;state.previous=current;state.current=state.next;state.next=-1;state.edge=null;obj.userData.navigationMode='BLUE_MESH_NEXT_TRIANGLE';return true}
+ const step=Math.min(speed*fd,d),vx=dx/d,vz=dz/d;p.x+=vx*step;p.z+=vz*step;obj.rotation.y=Math.atan2(vx,vz);obj.userData.navigationMode='BLUE_MESH_TRIANGLE_FOLLOW';obj.userData.selectedCandidate={x:p.x,z:p.z};return true;
 }
-
-function smoothAgentMouseLook(cam,ud,point,dt,initialYaw){
- const state=ud.agentMouseLook||(ud.agentMouseLook={yaw:Number.isFinite(cam.rotation.y)?cam.rotation.y:initialYaw,pitch:Number.isFinite(cam.rotation.x)?cam.rotation.x:-.08});
- const dx=point.x-cam.position.x,dz=point.z-cam.position.z,dy=point.y-cam.position.y;
- const targetYaw=Math.atan2(dx,dz)+Math.PI,targetPitch=Math.atan2(dy,Math.max(.001,Math.hypot(dx,dz)));
- const blend=1-Math.exp(-Math.max(0,dt)*6.5);
- const yawDelta=Math.atan2(Math.sin(targetYaw-state.yaw),Math.cos(targetYaw-state.yaw));
- state.yaw+=yawDelta*blend;state.pitch+=(THREE.MathUtils.clamp(targetPitch,-.72,.52)-state.pitch)*blend;
- cam.rotation.order='YXZ';cam.rotation.set(state.pitch,state.yaw,0,'YXZ');
- const remainingYaw=Math.abs(Math.atan2(Math.sin(targetYaw-state.yaw),Math.cos(targetYaw-state.yaw)));
- return remainingYaw<.075&&Math.abs(targetPitch-state.pitch)<.065;
-}
-
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){
- const ud=actor.userData||(actor.userData={}),fd=Math.max(0,Math.min(dt,.05)),p=actor.position;
- if(fd<=0||speed<=0)return false;
- const recovery=ud.nezukoCollisionBypassRecovery;
- if(recovery){
-  const step=Math.min(recovery.remaining,Math.max(.01,speed)*fd);
-  p.x+=recovery.dirX*step;p.z+=recovery.dirZ*step;recovery.remaining-=step;
-  if(recovery.remaining<=.001){ud.nezukoCollisionBypassRecovery=null;ud.nezukoStuckSample={x:p.x,z:p.z,time:0}}
-  ud.navigationMode='stuck-recovery-backup';return true;
- }
- return followNezukoCandidateSteering(actor,tx,tz,speed,fd);
+ return followNezukoCandidateSteering(actor,tx,tz,speed,dt);
 }
+
 function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
   const ud=actor.userData||(actor.userData={});
