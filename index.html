@@ -388,57 +388,30 @@ function nezukoVisibleObstacleRingYaw(actor,target,goalYaw){
  }
  return bestYaw;
 }
- function curvedSteer(actor,target,speed,dt){
- const p=actor.position,ud=actor.userData||(actor.userData={});
- const dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
+ const nezukoObjectRaycaster=new THREE.Raycaster(),nezukoObjectRayBox=new THREE.Box3(),nezukoObjectRayNpc=new THREE.Vector3(),nezukoObjectRayOrigin=new THREE.Vector3(),nezukoObjectRayDir=new THREE.Vector3(),nezukoObjectRaySum=new THREE.Vector3();
+function nezukoObjectRaySteer(actor,target,range=16){
+ const p=actor.position,desired=new THREE.Vector3(target.x-p.x,0,target.z-p.z);if(desired.lengthSq()<1e-7)return desired;desired.normalize();nezukoObjectRayNpc.set(p.x,p.y+1.1,p.z);
+ const meshes=[];for(const group of city.children)for(const object of group.children)if(object?.geometry&&object.userData?.navBox&&object.visible)meshes.push(object);
+ const nearby=[];for(const mesh of meshes){mesh.updateWorldMatrix(true,false);const box=nezukoObjectRayBox.setFromObject(mesh),center=box.getCenter(new THREE.Vector3()),d=center.distanceTo(nezukoObjectRayNpc);if(d>.05&&d<range)nearby.push({mesh,d})}
+ nearby.sort((a,b)=>a.d-b.d);nezukoObjectRaySum.set(0,0,0);let clear=0;
+ for(const item of nearby.slice(0,34)){const box=nezukoObjectRayBox.setFromObject(item.mesh);box.clampPoint(nezukoObjectRayNpc,nezukoObjectRayOrigin);
+  if(nezukoObjectRayOrigin.distanceToSquared(nezukoObjectRayNpc)<.0004){const center=box.getCenter(new THREE.Vector3()),dir=nezukoObjectRayNpc.clone().sub(center).normalize(),size=box.getSize(new THREE.Vector3());if(dir.lengthSq()<.5)continue;nezukoObjectRayOrigin.copy(center).addScaledVector(dir,Math.max(size.x,size.y,size.z)*.5)}
+  nezukoObjectRayDir.subVectors(nezukoObjectRayNpc,nezukoObjectRayOrigin);const d=nezukoObjectRayDir.length();if(d<.08)continue;nezukoObjectRayDir.multiplyScalar(1/d);
+  nezukoObjectRaycaster.set(nezukoObjectRayOrigin,nezukoObjectRayDir);nezukoObjectRaycaster.near=.015;nezukoObjectRaycaster.far=d-.04;
+  if(nezukoObjectRaycaster.intersectObjects(nearby.map(v=>v.mesh),false).some(h=>h.object!==item.mesh))continue;
+  nezukoObjectRaySum.addScaledVector(nezukoObjectRayDir,1/(1+item.d*.09));clear++;
+ }
+ if(clear)desired.addScaledVector(nezukoObjectRaySum.normalize(),.88).normalize();return desired;
+}
+function curvedSteer(actor,target,speed,dt){
+ const p=actor.position,ud=actor.userData||(actor.userData={}),dist=Math.hypot(target.x-p.x,target.z-p.z);
  if(dist<.01)return;
- const targetYaw=nezukoVisibleObstacleRingYaw(actor,target,Math.atan2(dx,dz)),heading=Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;
- const camera=ud.screenSteeringCamera||(ud.screenSteeringCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
- camera.aspect=1.5;camera.fov=76;camera.near=.1;camera.far=40;
- camera.position.set(p.x,p.y+1.25,p.z);camera.rotation.set(-.08,heading+Math.PI,0,'YXZ');
- camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
- const tanHalf=Math.tan(THREE.MathUtils.degToRad(camera.fov*.5)),horizontalHalf=Math.atan(tanHalf*camera.aspect);
- const projected=[];
- for(const group of city.children)for(const obj of group.children){
-  const b=obj.userData.navBox;if(!b||b.max.y<=.1)continue;
-  let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity,near=Infinity;
-  for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
-   const q=camera.worldToLocal(new THREE.Vector3(x,y,z)),depth=-q.z;if(depth<=.1)continue;
-   const sx=q.x/(depth*tanHalf*camera.aspect),sy=q.y/(depth*tanHalf);
-   left=Math.min(left,sx);right=Math.max(right,sx);top=Math.max(top,sy);bottom=Math.min(bottom,sy);near=Math.min(near,depth);
-  }
-  if(Number.isFinite(left)&&right>=-1.15&&left<=1.15&&top>=-1.15&&bottom<=1.15&&near<40)
-   projected.push({min:left,max:right,depth:near});
- }
- const arcObstacleCount=projected.length,arcDegrees=arcObstacleCount*5;
- const arcWidth=THREE.MathUtils.degToRad(arcDegrees),samples=arcObstacleCount?Math.ceil(arcDegrees/5)*2+1:1;
- ud.screenSteeringObstacleCount=arcObstacleCount;ud.screenSteeringArcDegrees=arcDegrees;
- let bestYaw=targetYaw,bestScore=Infinity;
- for(let i=0;i<samples;i++){
-  const t=samples===1?0:(i/(samples-1))*2-1,yaw=targetYaw+t*arcWidth;
-  const delta=Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading));
-  const screenX=THREE.MathUtils.clamp(Math.tan(delta)/Math.tan(horizontalHalf),-1,1);
-  let obstacleCost=0,clearance=1.1;
-  for(const o of projected){
-   const edge=screenX<o.min?o.min-screenX:screenX>o.max?screenX-o.max:0;
-   clearance=Math.min(clearance,edge);
-   const margin=.05+Math.min(.2,.9/Math.max(1,o.depth));
-   if(edge<margin)obstacleCost+=(1-edge/margin)*(o.depth<5?2.8:o.depth<12?1.8:1);
-  }
-  const score=Math.abs(t)*arcWidth*2.4+obstacleCost-clearance*.035;
-  if(score<bestScore){bestScore=score;bestYaw=yaw}
- }
- let vx=Math.sin(bestYaw),vz=Math.cos(bestYaw);
- smoothAgentMouseLook(camera,ud,{x:p.x+vx*5,y:p.y+.8,z:p.z+vz*5},dt,bestYaw+Math.PI);
- camera.updateMatrixWorld(true);const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);cameraForward.y=0;cameraForward.normalize();vx=cameraForward.x;vz=cameraForward.z;
- const step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-.8));
+ const guided=nezukoObjectRaySteer(actor,target),vx=guided.x,vz=guided.z,step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-.8));
  if(step<=.0001)return;
- const moved=cameraCollisionSlide(actor,vx*step,vz*step);
- const length=Math.hypot(moved.x,moved.z);
- if(length<=.0001)return;
+ const moved=cameraCollisionSlide(actor,vx*step,vz*step),length=Math.hypot(moved.x,moved.z);
+ if(length<=.0001){ud.navigationMode='OBJECT_RAYS_BLOCKED';return}
  const actualX=moved.x/length,actualZ=moved.z/length;
- ud.steeringVector={x:actualX,z:actualZ};
- actor.rotation.y=Math.atan2(actualX,actualZ);
+ ud.steeringVector={x:actualX,z:actualZ};ud.navigationMode='OBJECT_TO_NPC_CLEAR_RAYS';actor.rotation.y=Math.atan2(actualX,actualZ);
  p.x+=moved.x;p.z+=moved.z;
 }
 function navMove(actor,target,speed,dt){curvedSteer(actor,target,speed,dt);return true}
