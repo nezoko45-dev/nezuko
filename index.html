@@ -351,81 +351,66 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(fd<=0||speed<=0||dist<.001)return false;
- // Keep the ground-ripple visualization running, but movement now uses obstacle-repulsion fields.
- const echo=nezukoSpatialWaveScan(obj);
+ // Directional potential field: nearby surfaces create high energy; open space stays low energy.
+ const scan=nezukoSpatialWaveScan(obj);
  updateNezukoSpatialWaveGizmo(obj,obj===boss?'boss':'ally'+(obj.userData?.allyIndex??'nav'),fd);
  const step=Math.min(speed*fd,Math.max(0,dist-.85));
  if(step<=.0001)return false;
- const targetX=dx/dist,targetZ=dz/dist;
- const influenceRadius=9.0,softRadius=1.15;
- let repelX=0,repelZ=0,nearestDistance=influenceRadius,nearCount=0;
- // Each nearby obstacle contributes a smooth outward force from its expanded AABB.
- for(const group of city.children)for(const object of group.children){
-  const b=object.userData?.navBox;
-  if(!b||!object.visible||b.max.y<=.1)continue;
-  const minX=b.min.x-.62,maxX=b.max.x+.62,minZ=b.min.z-.62,maxZ=b.max.z+.62;
-  const qx=THREE.MathUtils.clamp(p.x,minX,maxX),qz=THREE.MathUtils.clamp(p.z,minZ,maxZ);
-  let vx=p.x-qx,vz=p.z-qz,d=Math.hypot(vx,vz);
-  if(d<1e-5){
-   const exits=[{d:p.x-minX,x:-1,z:0},{d:maxX-p.x,x:1,z:0},{d:p.z-minZ,x:0,z:-1},{d:maxZ-p.z,x:0,z:1}].sort((a,b)=>a.d-b.d);
-   vx=exits[0].x;vz=exits[0].z;d=0;
-  }
-  if(d>=influenceRadius)continue;
-  nearCount++;nearestDistance=Math.min(nearestDistance,d);
-  const nx=vx/(Math.hypot(vx,vz)||1),nz=vz/(Math.hypot(vx,vz)||1);
-  const falloff=Math.pow(1-d/influenceRadius,2);
-  const strength=falloff*(d<softRadius?2.8:1.65);
-  repelX+=nx*strength;repelZ+=nz*strength;
- }
- // Normalize the summed repulsion so dense clusters do not overpower the target forever.
- const repelLength=Math.hypot(repelX,repelZ);
- if(repelLength>2.6){repelX=repelX/repelLength*2.6;repelZ=repelZ/repelLength*2.6}
- let desiredX=targetX+repelX,desiredZ=targetZ+repelZ;
- let desiredLength=Math.hypot(desiredX,desiredZ);
- if(desiredLength<.001){desiredX=targetX;desiredZ=targetZ;desiredLength=1}
- desiredX/=desiredLength;desiredZ/=desiredLength;
- const desiredYaw=Math.atan2(desiredX,desiredZ);
+ const targetYaw=Math.atan2(dx,dz);
+ const previousYaw=Number.isFinite(ud._potentialHeading)?ud._potentialHeading:targetYaw;
+ const validationLength=Math.min(Math.max(step+.45,1.15),2.8);
  const candidateClear=(yaw,length)=>{
   const vx=Math.sin(yaw),vz=Math.cos(yaw);
   return segmentClear(p.x,p.z,p.x+vx*length,p.z+vz*length);
  };
- let chosenYaw=desiredYaw,chosenSide=ud._repulsionSide||1;
- const validationLength=Math.min(Math.max(step+0.35,1.25),3.2);
- if(!candidateClear(chosenYaw,validationLength)){
-  // Follow one obstacle boundary side at a time; switch only if the chosen side has no valid step.
-  const offsets=[.22,.42,.66,.92,1.2,1.5,1.84,2.2,2.58,2.95];
-  const findBoundaryHeading=side=>{
-   for(const offset of offsets){
-    const yaw=desiredYaw+side*offset;
-    if(candidateClear(yaw,Math.min(validationLength,2.2)))return yaw;
-   }
-   return null;
-  };
-  let boundary=findBoundaryHeading(chosenSide);
-  if(boundary===null){chosenSide*=-1;boundary=findBoundaryHeading(chosenSide)}
-  if(boundary!==null)chosenYaw=boundary;
-  else{
-   // Last-resort local escape: choose the safest short direction, still checking only real collision geometry.
-   let safest=null,safeClearance=-Infinity;
-   for(let i=0;i<24;i++){
-    const yaw=i*Math.PI*2/24;
-    const length=Math.min(step,.85);
-    if(!candidateClear(yaw,length))continue;
-    const a=Math.atan2(Math.sin(yaw-desiredYaw),Math.cos(yaw-desiredYaw));
-    const score=Math.cos(a)*2+Math.abs(a)*-.12;
-    if(score>safeClearance){safeClearance=score;safest=yaw}
-   }
-   if(safest===null){ud.navigationMode='REPULSION_BLOCKED';return false}
-   chosenYaw=safest;
+ let best=null,bestEnergy=Infinity,current=null,currentEnergy=Infinity;
+ for(let i=0;i<scan.dirs;i++){
+  const a=i*Math.PI*2/scan.dirs;
+  const yaw=Math.atan2(Math.cos(a),Math.sin(a));
+  const clearance=scan.clearance[i];
+  // Obstacle energy rises sharply as a surface gets close.
+  const obstacleEnergy=2.35/Math.max(.38,clearance-.48);
+  // The target is an attractive potential well; misaligned directions cost energy.
+  const targetError=Math.atan2(Math.sin(yaw-targetYaw),Math.cos(yaw-targetYaw));
+  const attractionEnergy=2.15*(1-Math.cos(targetError));
+  // Small heading-memory term prevents rapid changes between similarly open sectors.
+  const headingError=Math.atan2(Math.sin(yaw-previousYaw),Math.cos(yaw-previousYaw));
+  const memoryEnergy=.42*(1-Math.cos(headingError));
+  const energy=obstacleEnergy+attractionEnergy+memoryEnergy;
+  if(energy<bestEnergy&&clearance>validationLength+.12&&candidateClear(yaw,validationLength)){
+   bestEnergy=energy;best={yaw,energy,clearance,index:i};
+  }
+  if(Math.abs(headingError)<Math.PI/scan.dirs*1.25&&clearance>validationLength+.12&&candidateClear(yaw,validationLength)){
+   current={yaw,energy,clearance,index:i};currentEnergy=energy;
   }
  }
- const moveX=Math.sin(chosenYaw)*step,moveZ=Math.cos(chosenYaw)*step;
- if(!segmentClear(p.x,p.z,p.x+moveX,p.z+moveZ)){ud.navigationMode='REPULSION_STEP_BLOCKED';return false}
+ if(!best){
+  // If the full look-ahead is blocked, accept only a short collision-checked escape step.
+  for(let i=0;i<scan.dirs;i++){
+   const a=i*Math.PI*2/scan.dirs,yaw=Math.atan2(Math.cos(a),Math.sin(a));
+   if(!candidateClear(yaw,Math.min(step,.65)))continue;
+   const clearance=scan.clearance[i],targetError=Math.atan2(Math.sin(yaw-targetYaw),Math.cos(yaw-targetYaw));
+   const energy=2.35/Math.max(.38,clearance-.48)+2.15*(1-Math.cos(targetError));
+   if(energy<bestEnergy){bestEnergy=energy;best={yaw,energy,clearance,index:i}}
+  }
+ }
+ if(!best){ud.navigationMode='POTENTIAL_FIELD_BLOCKED';return false}
+ // Hysteresis: keep the current safe sector unless another sector is meaningfully better.
+ const chosen=current&&current.energy<=best.energy+.22?current:best;
+ const delta=Math.atan2(Math.sin(chosen.yaw-previousYaw),Math.cos(chosen.yaw-previousYaw));
+ const smoothYaw=previousYaw+delta*(1-Math.exp(-fd*8.5));
+ let moveYaw=smoothYaw;
+ if(!candidateClear(moveYaw,Math.min(step,validationLength))&&!candidateClear(chosen.yaw,Math.min(step,validationLength))) {
+  ud.navigationMode='POTENTIAL_FIELD_STEP_BLOCKED';return false;
+ }
+ if(!candidateClear(moveYaw,Math.min(step,validationLength)))moveYaw=chosen.yaw;
+ const moveX=Math.sin(moveYaw)*step,moveZ=Math.cos(moveYaw)*step;
+ if(!segmentClear(p.x,p.z,p.x+moveX,p.z+moveZ)){ud.navigationMode='POTENTIAL_FIELD_STEP_BLOCKED';return false}
  p.x+=moveX;p.z+=moveZ;obj.rotation.y=Math.atan2(moveX,moveZ);
- ud.steeringVector={x:Math.sin(chosenYaw),z:Math.cos(chosenYaw)};
- ud.navigationMode='OBSTACLE_REPULSION_FIELD';
- ud._repulsionSide=chosenSide;ud.repulsionStrength=repelLength;ud.nearestObstacleDistance=nearestDistance;
- ud.repulsionObstacleCount=nearCount;ud.repulsionHeading=chosenYaw;
+ ud._potentialHeading=moveYaw;
+ ud.steeringVector={x:Math.sin(moveYaw),z:Math.cos(moveYaw)};
+ ud.navigationMode='ENERGY_POTENTIAL_FIELD';
+ ud.potentialEnergy=chosen.energy;ud.potentialObstacleDistance=chosen.clearance;ud.potentialSector=chosen.index;
  return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoCandidateSteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
