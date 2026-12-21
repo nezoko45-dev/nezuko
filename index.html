@@ -350,43 +350,27 @@ const nezukoFixedRayAnchors=new WeakMap();
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(fd<=0||speed<=0||dist<.001)return false;
- // Nezuko now navigates from pulse-return distances only: no Perlin field.
- const echo=nezukoSpatialWaveScan(obj);updateNezukoSpatialWaveGizmo(obj);
+ const echo=nezukoSpatialWaveScan(obj);
+ updateNezukoSpatialWaveGizmo(obj,'boss',fd);
  const targetYaw=Math.atan2(dx,dz),step=Math.min(speed*fd,Math.max(0,dist-.85)),look=Math.min(echo.maxRange,Math.max(2.5,Math.min(dist,8)));
  if(step<=.0001)return false;
  if(!ud._echoSide)ud._echoSide=1;
+ const returned=ud.echoReturns||[],now=performance.now()/1000;
+ const measuredClearance=index=>{const sample=returned[index];return sample&&now-sample.time<1.1?Math.min(echo.clearance[index],sample.distance):echo.clearance[index]};
  const findEchoHeading=side=>{
   let best=null,bestScore=-Infinity;
-  // Test forward, then one side only. Switch sides only if this side has no safe echo corridor.
   for(let k=0;k<=14;k++){
-   const offset=k===0?0:side*k*(Math.PI*2/echo.dirs);
-   const yaw=targetYaw+offset,vx=Math.sin(yaw),vz=Math.cos(yaw);
-   const index=((Math.round(yaw/(Math.PI*2)*echo.dirs)%echo.dirs)+echo.dirs)%echo.dirs;
-   const clearance=echo.clearance[index],endX=p.x+vx*look,endZ=p.z+vz*look;
-   if(clearance<Math.min(look,step+.7)||!segmentClear(p.x,p.z,endX,endZ))continue;
-   const alignment=Math.cos(offset),echoRoom=clearance/echo.maxRange;
-   const score=echoRoom*2.4+alignment*1.15;
+   const offset=k===0?0:side*k*(Math.PI*2/echo.dirs),yaw=targetYaw+offset,vx=Math.sin(yaw),vz=Math.cos(yaw);
+   const index=((Math.round(yaw/(Math.PI*2)*echo.dirs)%echo.dirs)+echo.dirs)%echo.dirs,clearance=measuredClearance(index);
+   if(clearance<Math.min(look,step+.7)||!segmentClear(p.x,p.z,p.x+vx*look,p.z+vz*look))continue;
+   const alignment=Math.cos(offset),echoRoom=clearance/echo.maxRange,confidence=returned[index]&&now-returned[index].time<1.1?1:0,score=echoRoom*2.4+alignment*1.15+confidence*.28;
    if(score>bestScore){bestScore=score;best={x:vx,z:vz,yaw,clearance,score,offset}}
-  }
-  return best;
+  }return best;
  };
- let chosen=findEchoHeading(ud._echoSide);
- if(!chosen){ud._echoSide*=-1;chosen=findEchoHeading(ud._echoSide)}
- if(!chosen){
-  // A short pulse-guided escape step: choose the safest immediately open echo sector.
-  let safest=-1,safeIndex=-1;
-  for(let i=0;i<echo.dirs;i++)if(echo.clearance[i]>safest){const a=i*Math.PI*2/echo.dirs,vx=Math.sin(a),vz=Math.cos(a);if(segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step)){safest=echo.clearance[i];safeIndex=i}}
-  if(safeIndex<0){ud.navigationMode='ECHO_SURROUNDED';return false}
-  const a=safeIndex*Math.PI*2/echo.dirs;chosen={x:Math.sin(a),z:Math.cos(a),yaw:a,clearance:safest};
- }
- const moveX=chosen.x*step,moveZ=chosen.z*step;
- // Commit only a fully clear step; never split the move into sliding X/Z components.
- if(!segmentClear(p.x,p.z,p.x+moveX,p.z+moveZ)){ud.navigationMode='ECHO_STEP_BLOCKED';return false}
- p.x+=moveX;p.z+=moveZ;obj.rotation.y=Math.atan2(moveX,moveZ);
- ud.steeringVector={x:chosen.x,z:chosen.z};ud.navigationMode='PULSE_ECHO_STEERING';
- ud.echoSide=ud._echoSide;ud.echoHeading=chosen.yaw;ud.echoReturnDistance=chosen.clearance;
- ud.echoOpenSector=chosen.clearance/echo.maxRange;
- return true;
+ let chosen=findEchoHeading(ud._echoSide);if(!chosen){ud._echoSide*=-1;chosen=findEchoHeading(ud._echoSide)}
+ if(!chosen){let safest=-1,safeIndex=-1;for(let i=0;i<echo.dirs;i++){const clearance=measuredClearance(i);if(clearance>safest){const a=i*Math.PI*2/echo.dirs,vx=Math.sin(a),vz=Math.cos(a);if(segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step)){safest=clearance;safeIndex=i}}}if(safeIndex<0){ud.navigationMode='ECHO_SURROUNDED';return false}const a=safeIndex*Math.PI*2/echo.dirs;chosen={x:Math.sin(a),z:Math.cos(a),yaw:a,clearance:safest}}
+ const moveX=chosen.x*step,moveZ=chosen.z*step;if(!segmentClear(p.x,p.z,p.x+moveX,p.z+moveZ)){ud.navigationMode='ECHO_STEP_BLOCKED';return false}
+ p.x+=moveX;p.z+=moveZ;obj.rotation.y=Math.atan2(moveX,moveZ);ud.steeringVector={x:chosen.x,z:chosen.z};ud.navigationMode='RETURNING_ECHO_MESH_STEERING';ud.echoSide=ud._echoSide;ud.echoHeading=chosen.yaw;ud.echoReturnDistance=chosen.clearance;ud.echoOpenSector=chosen.clearance/echo.maxRange;return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoCandidateSteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
@@ -431,7 +415,7 @@ function nezukoVisibleObstacleRingYaw(actor,target,goalYaw){
 const nezukoObjectGizmos=createObjectRayGizmos(scene);
 const nezukoObjectRaycaster=new THREE.Raycaster(),nezukoObjectRayBox=new THREE.Box3(),nezukoObjectRayNpc=new THREE.Vector3(),nezukoObjectRayOrigin=new THREE.Vector3(),nezukoObjectRayDir=new THREE.Vector3(),nezukoObjectRaySum=new THREE.Vector3();
 function nezukoSpatialWaveScan(actor){
- const ud=actor.userData||(actor.userData={}),now=typeof elapsed==='number'?elapsed:0;
+ const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;
  if(ud.spatialWaveScan&&now-ud.spatialWaveScan.time<.18)return ud.spatialWaveScan;
  const p=actor.position,dirs=32,maxRange=12,clearance=new Array(dirs).fill(maxRange),hits=[];
  // Simulated echolocation: each pulse travels outward and records the first
@@ -456,48 +440,40 @@ const nezukoWaveStatus=document.createElement('div');nezukoWaveStatus.id='spatia
 nezukoWaveStatus.textContent='PULSE ECHO: OFF · PRESS G';
 nezukoWaveStatus.style.cssText='position:fixed;right:16px;bottom:16px;z-index:40;padding:11px 15px;border:2px solid #ff62b4;border-radius:9px;background:rgba(18,4,18,.96);box-shadow:0 0 18px #ff3b9b99;color:#fff;font:900 12px system-ui;letter-spacing:.08em;pointer-events:none;text-shadow:0 0 8px #ff5eae';
 document.body.appendChild(nezukoWaveStatus);
-function updateNezukoSpatialWaveGizmo(actor,key='boss'){
+function updateNezukoSpatialWaveGizmo(actor,key='boss',dt=0){
  let group=nezukoSpatialWaveGizmos.get(key);
  if(!group){
-  group=new THREE.Group();group.name='Nezuko_Visible_Echolocation_Wavefront';
-  const rings=[];
-  for(let j=0;j<3;j++){
-   const pts=[];for(let i=0;i<=96;i++){const a=i/96*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a),.24+j*.025,Math.sin(a)))}
-   const ring=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:j===0?0xff4eaa:j===1?0x65f5ff:0xffb5df,transparent:true,opacity:.98,depthTest:false}));
-   ring.renderOrder=100;ring.userData.phase=j/3;group.add(ring);rings.push(ring);
-  }
-  const echoLines=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x7df7ff,transparent:true,opacity:1,depthTest:false}));
-  echoLines.renderOrder=101;group.add(echoLines);group.userData.echoLines=echoLines;
-  const echoPoints=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xff55bd,size:.55,sizeAttenuation:false,transparent:true,opacity:1,depthTest:false}));
-  echoPoints.renderOrder=102;group.add(echoPoints);group.userData.echoPoints=echoPoints;
-  const echoRipples=[];
-  for(let j=0;j<32;j++){
-   const pts=[];for(let i=0;i<=32;i++){const a=i/32*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a),.39+j*.001,Math.sin(a)))}
-   const ripple=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xff7ac7,transparent:true,opacity:.95,depthTest:false}));
-   ripple.renderOrder=103;ripple.visible=false;group.add(ripple);echoRipples.push(ripple);
-  }
-  group.userData.echoRipples=echoRipples;group.userData.rings=rings;scene.add(group);nezukoSpatialWaveGizmos.set(key,group);
+  group=new THREE.Group();group.name='Nezuko_Returning_Echo_Meshes';const rings=[];
+  for(let j=0;j<3;j++){const pts=[];for(let i=0;i<=96;i++){const a=i/96*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a),.24+j*.025,Math.sin(a)))}const ring=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:j===0?0xff4eaa:j===1?0x65f5ff:0xffb5df,transparent:true,opacity:.98,depthTest:false}));ring.renderOrder=100;ring.userData.phase=j/3;group.add(ring);rings.push(ring)}
+  const lines=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x7df7ff,transparent:true,opacity:.8,depthTest:false}));lines.renderOrder=101;group.add(lines);group.userData.echoLines=lines;
+  const points=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xff55bd,size:.42,sizeAttenuation:false,transparent:true,opacity:.9,depthTest:false}));points.renderOrder=102;group.add(points);group.userData.echoPoints=points;
+  group.userData.rings=rings;group.userData.pulses=[];group.userData.lastPulseScan=-1;scene.add(group);nezukoSpatialWaveGizmos.set(key,group);
  }
- const scan=actor.userData?.spatialWaveScan;
- group.position.set(actor.position.x,0,actor.position.z);group.visible=showSpatialWaveGizmos;
- if(scan&&group.userData.scanTime!==scan.time){
-  group.userData.scanTime=scan.time;const linePositions=[],pointPositions=[];
-  for(const hit of scan.hits){linePositions.push(0,.32,0,hit.x,.32,hit.z);pointPositions.push(hit.x,.36,hit.z)}
-  const lineGeo=new THREE.BufferGeometry();lineGeo.setAttribute('position',new THREE.Float32BufferAttribute(linePositions,3));
-  const pointGeo=new THREE.BufferGeometry();pointGeo.setAttribute('position',new THREE.Float32BufferAttribute(pointPositions,3));
-  const lines=group.userData.echoLines,points=group.userData.echoPoints;
-  lines.geometry.dispose();lines.geometry=lineGeo;points.geometry.dispose();points.geometry=pointGeo;
-  for(let i=0;i<group.userData.echoRipples.length;i++){
-   const ripple=group.userData.echoRipples[i],hit=scan.hits[i];
-   ripple.visible=!!hit;if(hit)ripple.position.set(hit.x,0,hit.z);
+ const scan=actor.userData?.spatialWaveScan,ud=actor.userData||(actor.userData={}),pulses=group.userData.pulses,now=performance.now()/1000;
+ group.position.set(0,0,0);group.visible=showSpatialWaveGizmos;
+ if(scan&&group.userData.lastPulseScan!==scan.time){
+  group.userData.lastPulseScan=scan.time;
+  for(let i=0;i<scan.dirs;i++){const distance=scan.clearance[i];if(distance>=scan.maxRange-.05)continue;
+   let pulse=pulses.find(q=>q.sector===i&&!q.active);
+   if(!pulse){const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.14,1),new THREE.MeshBasicMaterial({color:0x72f6ff,transparent:true,opacity:1,depthWrite:false}));mesh.name='Nezuko_Echo_Return_Mesh_'+i;mesh.renderOrder=110;scene.add(mesh);
+    const impact=new THREE.Mesh(new THREE.SphereGeometry(.2,8,6),new THREE.MeshBasicMaterial({color:0x168cff,transparent:true,opacity:0,depthWrite:false}));impact.name='Blue_Echo_Surface_Contact_'+i;impact.renderOrder=109;scene.add(impact);pulse={sector:i,mesh,impact,active:false};pulses.push(pulse)}
+   const a=i*Math.PI*2/scan.dirs,dx=Math.cos(a),dz=Math.sin(a);pulse.sector=i;pulse.dx=dx;pulse.dz=dz;pulse.distance=distance;pulse.travel=0;pulse.phase='out';pulse.active=true;pulse.mesh.position.set(actor.position.x,.55,actor.position.z);pulse.mesh.visible=true;pulse.impact.position.set(actor.position.x+dx*distance,.5,actor.position.z+dz*distance);pulse.impact.visible=false;
   }
  }
- const t=typeof elapsed==='number'?elapsed:0;
- for(const ring of group.userData.rings){const phase=((t*1.35+ring.userData.phase)%1);ring.scale.setScalar(.35+phase*12);ring.material.opacity=.98-phase*.35}
- for(let i=0;i<group.userData.echoRipples.length;i++){
-  const ripple=group.userData.echoRipples[i];if(!ripple.visible)continue;
-  const phase=(t*1.8+i*.137)%1;ripple.scale.setScalar(.12+phase*.95);ripple.material.opacity=.95*(1-phase);
+ const pulseSpeed=38,returnSpeed=54;
+ for(const pulse of pulses){if(!pulse.active)continue;const origin=actor.position;
+  if(pulse.phase==='out'){pulse.travel=Math.min(pulse.distance,pulse.travel+pulseSpeed*dt);pulse.mesh.position.set(origin.x+pulse.dx*pulse.travel,.55,origin.z+pulse.dz*pulse.travel);
+   if(pulse.travel>=pulse.distance-.001){pulse.phase='return';pulse.impact.position.copy(pulse.mesh.position);pulse.impact.visible=true;pulse.impact.material.opacity=.95;pulse.mesh.material.color.set(0x168cff);pulse.mesh.scale.setScalar(1.35)}
+  }else{const home=new THREE.Vector3(origin.x,.55,origin.z),delta=home.clone().sub(pulse.mesh.position),remaining=delta.length();
+   if(remaining<=returnSpeed*dt+.16){const returns=ud.echoReturns||(ud.echoReturns=[]);returns[pulse.sector]={distance:pulse.distance,dx:pulse.dx,dz:pulse.dz,time:now};pulse.active=false;pulse.mesh.visible=false;pulse.impact.visible=false;pulse.mesh.scale.setScalar(1);pulse.mesh.material.color.set(0x72f6ff)}
+   else{delta.normalize();pulse.mesh.position.addScaledVector(delta,returnSpeed*dt);pulse.mesh.material.color.set(0x168cff)}
+   pulse.impact.material.opacity=Math.max(0,pulse.impact.material.opacity-dt*2.8);if(pulse.impact.material.opacity<=.02)pulse.impact.visible=false;
+  }
  }
+ if(scan&&group.userData.drawnScan!==scan.time){group.userData.drawnScan=scan.time;const lp=[],pp=[];for(const hit of scan.hits){lp.push(actor.position.x,.32,actor.position.z,actor.position.x+hit.x,.32,actor.position.z+hit.z);pp.push(actor.position.x+hit.x,.36,actor.position.z+hit.z)}
+  const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));group.userData.echoLines.geometry.dispose();group.userData.echoLines.geometry=lg;group.userData.echoPoints.geometry.dispose();group.userData.echoPoints.geometry=pg;
+ }
+ for(const ring of group.userData.rings){const phase=((now*1.35+ring.userData.phase)%1);ring.scale.setScalar(.35+phase*12);ring.material.opacity=.98-phase*.35}
 }
 const steeringGizmos=new Map(),steeringTrails=new Map(),particleRouteGizmos=new Map(),particleNextGizmos=new Map();let showSteeringVector=false,showCandidateGizmos=false;let nezukoCameraFrustumsVisible=false;const nezukoCamToggle=document.createElement('button');nezukoCamToggle.id='cameraGizmoToggle';nezukoCamToggle.textContent='CAMERA GIZMOS: OFF';nezukoCamToggle.style.cssText='position:fixed;right:16px;top:16px;z-index:20;pointer-events:auto;padding:10px 14px;background:#30142a;border:2px solid #ff65c8;color:#ffe0f3;border-radius:7px;font:700 12px system-ui;letter-spacing:.06em;cursor:pointer';document.body.appendChild(nezukoCamToggle);nezukoCamToggle.addEventListener('click',()=>{nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const h of nezukoCameraFrustumHelpers)h.visible=nezukoCameraFrustumsVisible;nezukoCamToggle.textContent='CAMERA GIZMOS: '+(nezukoCameraFrustumsVisible?'ON':'OFF')});const nezukoCameraFrustumHelpers=new Set();function updateNezukoCameraFrustum(actor,camera){const ud=actor.userData||(actor.userData={});if(!ud.candidateFrustumHelper){ud.candidateFrustumHelper=new THREE.CameraHelper(camera);ud.candidateFrustumHelper.name='NezukoCandidateCameraFrustum';ud.candidateFrustumHelper.setColors(0xff65c8,0xd63d9b,0xffffff,0x55ff88,0xff4466);ud.candidateFrustumHelper.material.depthTest=false;ud.candidateFrustumHelper.material.transparent=true;ud.candidateFrustumHelper.renderOrder=999;ud.candidateFrustumHelper.frustumCulled=false;scene.add(ud.candidateFrustumHelper);nezukoCameraFrustumHelpers.add(ud.candidateFrustumHelper)}ud.candidateFrustumHelper.visible=nezukoCameraFrustumsVisible;ud.candidateFrustumHelper.update();}
 const candidateGizmoObjects=new Map();
