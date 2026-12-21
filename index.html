@@ -372,60 +372,99 @@ function nezukoGetBlueMeshNav(){
 function nezukoBlueTriangleAt(x,z,nav){for(const id of nav.grid.get(Math.floor(x/nav.cell)+','+Math.floor(z/nav.cell))||[]){const n=nav.nodes[id],[a,b,c]=n.tri,den=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(den)<1e-10)continue;const u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/den,v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/den,w=1-u-v;if(u>=-1e-5&&v>=-1e-5&&w>=-1e-5)return id}return -1}
 function nezukoBlueNearestTriangle(x,z,nav){let id=-1,best=Infinity;for(const n of nav.nodes){const d=(n.x-x)**2+(n.z-z)**2;if(d<best){best=d;id=n.id}}return id}
 const nezukoFixedRayAnchors=new WeakMap();
+function estimateNezukoOpticalFlow(actor){
+ const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;
+ if(ud.opticalFlowFrame&&now-ud.opticalFlowFrame.time<.085)return ud.opticalFlowFrame;
+ const cam=nezukoCamera;if(!cam)return {risk:new Array(9).fill(0),valid:false,time:now};
+ actor.updateMatrixWorld(true);cam.aspect=72/40;cam.near=.12;cam.far=55;cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+ const hidden=[];for(const child of actor.children){if(child!==cam&&child.visible){child.visible=false;hidden.push(child)}}
+ const oldOverride=scene.overrideMaterial,oldAuto=renderer.autoClear,oldColor=renderer.getClearColor(new THREE.Color()).clone(),oldAlpha=renderer.getClearAlpha();
+ scene.overrideMaterial=nezukoDepthMaterial;renderer.autoClear=true;renderer.setClearColor(0xffffff,1);
+ renderer.setRenderTarget(nezukoDepthTarget);renderer.clear();renderer.render(scene,cam);
+ renderer.readRenderTargetPixels(nezukoDepthTarget,0,0,72,40,nezukoDepthPixels);
+ renderer.setRenderTarget(null);scene.overrideMaterial=oldOverride;renderer.autoClear=oldAuto;renderer.setClearColor(oldColor,oldAlpha);for(const child of hidden)child.visible=true;
+ const depth=new Float32Array(72*40);
+ for(let i=0;i<depth.length;i++){const k=i*4;depth[i]=nezukoDepthPixels[k]/255+nezukoDepthPixels[k+1]/65025+nezukoDepthPixels[k+2]/16581375+nezukoDepthPixels[k+3]/4228250625}
+ const previous=ud.opticalFlowPrevious,risks=new Array(9).fill(0),counts=new Array(9).fill(0);
+ if(previous){
+  // Sparse block matching estimates true frame-to-frame image motion (optical flow).
+  // Each small image patch searches nearby pixels for its best depth-pattern match.
+  for(let y=7;y<=31;y+=6)for(let x=6;x<=66;x+=6){
+   const center=depth[y*72+x];if(center>=.9998)continue;
+   let bestCost=Infinity,bestDx=0,bestDy=0;
+   for(let sy=-2;sy<=2;sy++)for(let sx=-3;sx<=3;sx++){
+    let cost=0,n=0;
+    for(let py=-1;py<=1;py++)for(let px=-1;px<=1;px++){
+     const ax=x+px,ay=y+py,bx=ax+sx,by=ay+sy;
+     if(bx<1||bx>=71||by<1||by>=39)continue;
+     const a=depth[ay*72+ax],b=previous[by*72+bx];
+     if(a>=.9998&&b>=.9998)continue;
+     cost+=Math.abs(a-b);n++;
+    }
+    if(n>=4){cost/=n;cost+=Math.hypot(sx,sy)*.000035;if(cost<bestCost){bestCost=cost;bestDx=sx;bestDy=sy}}
+   }
+   if(!Number.isFinite(bestCost)||bestCost>.035)continue;
+   const sector=Math.min(8,Math.floor(x/8)),radial=((x-36)*bestDx+(y-20)*bestDy)/32;
+   const distance=(.12*55)/(1-center*(55-.12));
+   const proximity=THREE.MathUtils.clamp((55-distance)/48,0,1);
+   const expansion=Math.max(0,radial);
+   const risk=expansion*(.45+proximity*2.4)+Math.hypot(bestDx,bestDy)*.018*proximity;
+   risks[sector]+=risk;counts[sector]++;
+  }
+  for(let i=0;i<9;i++)if(counts[i])risks[i]/=counts[i];else risks[i]=0;
+ }
+ ud.opticalFlowPrevious=depth;
+ ud.opticalFlowFrame={time:now,risk:risks,valid:!!previous,patches:counts.reduce((a,b)=>a+b,0)};
+ return ud.opticalFlowFrame;
+}
 function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(fd<=0||speed<=0||dist<.001)return false;
- // Continuous analytic potential field: target attraction plus repulsion from nearby
- // obstacle AABBs. No navigation grid, cells, path graph, or raycasts are involved.
- const targetYaw=Math.atan2(dx,dz),attract=Math.min(1,dist/2.5);
- let fx=Math.sin(targetYaw)*1.35*attract,fz=Math.cos(targetYaw)*1.35*attract;
- const influence=5.5,padding=.62;
- for(const group of city.children)for(const object of group.children){
-  const b=object.userData?.navBox;if(!b||!object.visible||b.max.y<=.1)continue;
-  const minX=b.min.x-padding,maxX=b.max.x+padding,minZ=b.min.z-padding,maxZ=b.max.z+padding;
-  const qx=Math.max(minX,Math.min(maxX,p.x)),qz=Math.max(minZ,Math.min(maxZ,p.z));
-  let ox=p.x-qx,oz=p.z-qz,d=Math.hypot(ox,oz);
-  if(d>=influence)continue;
-  if(d<1e-4){
-   const exits=[{d:p.x-minX,x:-1,z:0},{d:maxX-p.x,x:1,z:0},{d:p.z-minZ,x:0,z:-1},{d:maxZ-p.z,x:0,z:1}].sort((a,b)=>a.d-b.d);
-   ox=exits[0].x;oz=exits[0].z;d= Math.max(.12,exits[0].d);
-  }else{ox/=d;oz/=d}
-  const falloff=(influence-d)/influence;
-  const strength=4.8*falloff*falloff/Math.max(.18,d*d);
-  fx+=ox*strength;fz+=oz*strength;
+ const targetYaw=Math.atan2(dx,dz),previousYaw=Number.isFinite(ud._opticalFlowHeading)?ud._opticalFlowHeading:targetYaw;
+ let desiredYaw=targetYaw;
+ if(obj===boss&&nezukoCamera){
+  const flow=estimateNezukoOpticalFlow(obj);
+  if(flow.valid){
+   const halfFov=THREE.MathUtils.degToRad(nezukoCamera.fov*.5),candidates=[];
+   for(let sector=0;sector<9;sector++){
+    const u=((sector+.5)/9)*2-1;
+    const offset=Math.atan(u*Math.tan(halfFov));
+    const yaw=obj.rotation.y+offset;
+    const error=Math.atan2(Math.sin(yaw-targetYaw),Math.cos(yaw-targetYaw));
+    const momentum=Math.atan2(Math.sin(yaw-previousYaw),Math.cos(yaw-previousYaw));
+    const risk=flow.risk[sector]||0;
+    const score=Math.cos(error)*3.2-risk*2.1-Math.abs(momentum)*.12;
+    candidates.push({yaw,score,risk,sector});
+   }
+   candidates.sort((a,b)=>b.score-a.score);
+   desiredYaw=candidates[0].yaw;
+   ud.opticalFlowRisk=flow.risk;
+   ud.opticalFlowPatches=flow.patches;
+  }
  }
- // A little heading persistence damps jitter without locking the actor into a stale route.
- const previousYaw=Number.isFinite(ud._potentialHeading)?ud._potentialHeading:targetYaw;
- fx+=Math.sin(previousYaw)*.16;fz+=Math.cos(previousYaw)*.16;
- let desiredYaw=Math.atan2(fx,fz);
- if(!Number.isFinite(desiredYaw))desiredYaw=targetYaw;
+ // Smooth the optical-flow-selected heading; retain momentum to prevent rapid side flipping.
  const delta=Math.atan2(Math.sin(desiredYaw-previousYaw),Math.cos(desiredYaw-previousYaw));
- const smoothYaw=previousYaw+delta*(1-Math.exp(-fd*7.5));
+ const smoothYaw=previousYaw+delta*(1-Math.exp(-fd*5.2));
  const step=Math.min(speed*fd,Math.max(0,dist-.85));
  if(step<=.0001)return false;
- // Exact AABB segment validation is retained only as physical collision protection;
- // it does not create or query a navigation grid.
+ // Exact AABB segment validation is physical collision protection only.
  const valid=yaw=>segmentClear(p.x,p.z,p.x+Math.sin(yaw)*step,p.z+Math.cos(yaw)*step);
  let moveYaw=smoothYaw;
  if(!valid(moveYaw)){
   let found=false;
-  // Local gradient perturbations are only a last-resort collision response.
-  for(const offset of [.22,-.22,.45,-.45,.72,-.72,1.05,-1.05,1.45,-1.45,Math.PI]){
+  for(const offset of [.24,-.24,.5,-.5,.82,-.82,1.2,-1.2,1.65,-1.65,Math.PI]){
    const candidate=desiredYaw+offset;
    if(valid(candidate)){moveYaw=candidate;found=true;break}
   }
-  if(!found){ud.navigationMode='POTENTIAL_FIELD_COLLISION_HOLD';return false}
+  if(!found){ud.navigationMode='OPTICAL_FLOW_COLLISION_HOLD';return false}
  }
  const moveX=Math.sin(moveYaw)*step,moveZ=Math.cos(moveYaw)*step;
  p.x+=moveX;p.z+=moveZ;obj.rotation.y=Math.atan2(moveX,moveZ);
- ud._potentialHeading=moveYaw;
+ ud._opticalFlowHeading=moveYaw;
  ud.steeringVector={x:Math.sin(moveYaw),z:Math.cos(moveYaw)};
- ud.navigationMode='CONTINUOUS_POTENTIAL_FIELD';
- ud.potentialEnergy=Math.hypot(fx,fz);
- ud.potentialObstacleDistance=null;
- // Gizmos are optional diagnostics; their directional sampling never drives movement.
- if(showPotentialFieldGizmos){nezukoSpatialWaveScan(obj);updateNezukoPotentialFieldGizmo(obj,obj===boss?'boss':'ally'+(ud.allyIndex??'nav'))}
+ ud.navigationMode=obj===boss?'OPTICAL_FLOW_STEERING':'TARGET_DIRECT_STEERING';
+ ud.opticalFlowEnergy=Math.hypot(...(ud.opticalFlowRisk||[]));
  return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoCandidateSteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
