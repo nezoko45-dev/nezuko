@@ -454,14 +454,14 @@ function updateNezukoSpatialWaveGizmo(actor,key='boss',dt=0){
  if(scan&&group.userData.lastPulseScan!==scan.time){
   group.userData.lastPulseScan=scan.time;
   for(let i=0;i<scan.dirs;i++){const distance=scan.clearance[i];if(distance>=scan.maxRange-.05)continue;
-   let pulse=pulses.find(q=>q.sector===i&&!q.active);
+   let pulse=pulses.find(q=>q.sector===i);if(pulse?.active)continue;
    if(!pulse){const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.14,1),new THREE.MeshBasicMaterial({color:0x72f6ff,transparent:true,opacity:1,depthWrite:false}));mesh.name='Nezuko_Echo_Return_Mesh_'+i;mesh.renderOrder=110;scene.add(mesh);
     const impact=new THREE.Mesh(new THREE.SphereGeometry(.2,8,6),new THREE.MeshBasicMaterial({color:0x168cff,transparent:true,opacity:0,depthWrite:false}));impact.name='Blue_Echo_Surface_Contact_'+i;impact.renderOrder=109;scene.add(impact);pulse={sector:i,mesh,impact,active:false};pulses.push(pulse)}
    const a=i*Math.PI*2/scan.dirs,dx=Math.cos(a),dz=Math.sin(a);pulse.sector=i;pulse.dx=dx;pulse.dz=dz;pulse.distance=distance;pulse.travel=0;pulse.phase='out';pulse.active=true;pulse.mesh.position.set(actor.position.x,.55,actor.position.z);pulse.mesh.visible=true;pulse.impact.position.set(actor.position.x+dx*distance,.5,actor.position.z+dz*distance);pulse.impact.visible=false;
   }
  }
  const pulseSpeed=38,returnSpeed=54;
- for(const pulse of pulses){if(!pulse.active)continue;const origin=actor.position;
+ for(const pulse of pulses){if(!pulse.active)continue;pulse.mesh.visible=showSpatialWaveGizmos;pulse.impact.visible=pulse.impact.visible&&showSpatialWaveGizmos;const origin=actor.position;
   if(pulse.phase==='out'){pulse.travel=Math.min(pulse.distance,pulse.travel+pulseSpeed*dt);pulse.mesh.position.set(origin.x+pulse.dx*pulse.travel,.55,origin.z+pulse.dz*pulse.travel);
    if(pulse.travel>=pulse.distance-.001){pulse.phase='return';pulse.impact.position.copy(pulse.mesh.position);pulse.impact.visible=true;pulse.impact.material.opacity=.95;pulse.mesh.material.color.set(0x168cff);pulse.mesh.scale.setScalar(1.35)}
   }else{const home=new THREE.Vector3(origin.x,.55,origin.z),delta=home.clone().sub(pulse.mesh.position),remaining=delta.length();
@@ -473,7 +473,7 @@ function updateNezukoSpatialWaveGizmo(actor,key='boss',dt=0){
  if(scan&&group.userData.drawnScan!==scan.time){group.userData.drawnScan=scan.time;const lp=[],pp=[];for(const hit of scan.hits){lp.push(actor.position.x,.32,actor.position.z,actor.position.x+hit.x,.32,actor.position.z+hit.z);pp.push(actor.position.x+hit.x,.36,actor.position.z+hit.z)}
   const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));group.userData.echoLines.geometry.dispose();group.userData.echoLines.geometry=lg;group.userData.echoPoints.geometry.dispose();group.userData.echoPoints.geometry=pg;
  }
- for(const ring of group.userData.rings){const phase=((now*1.35+ring.userData.phase)%1);ring.scale.setScalar(.35+phase*12);ring.material.opacity=.98-phase*.35}
+ for(const ring of group.userData.rings){ring.position.set(actor.position.x,0,actor.position.z);const phase=((now*1.35+ring.userData.phase)%1);ring.scale.setScalar(.35+phase*12);ring.material.opacity=.98-phase*.35}
 }
 const steeringGizmos=new Map(),steeringTrails=new Map(),particleRouteGizmos=new Map(),particleNextGizmos=new Map();let showSteeringVector=false,showCandidateGizmos=false;let nezukoCameraFrustumsVisible=false;const nezukoCamToggle=document.createElement('button');nezukoCamToggle.id='cameraGizmoToggle';nezukoCamToggle.textContent='CAMERA GIZMOS: OFF';nezukoCamToggle.style.cssText='position:fixed;right:16px;top:16px;z-index:20;pointer-events:auto;padding:10px 14px;background:#30142a;border:2px solid #ff65c8;color:#ffe0f3;border-radius:7px;font:700 12px system-ui;letter-spacing:.06em;cursor:pointer';document.body.appendChild(nezukoCamToggle);nezukoCamToggle.addEventListener('click',()=>{nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const h of nezukoCameraFrustumHelpers)h.visible=nezukoCameraFrustumsVisible;nezukoCamToggle.textContent='CAMERA GIZMOS: '+(nezukoCameraFrustumsVisible?'ON':'OFF')});const nezukoCameraFrustumHelpers=new Set();function updateNezukoCameraFrustum(actor,camera){const ud=actor.userData||(actor.userData={});if(!ud.candidateFrustumHelper){ud.candidateFrustumHelper=new THREE.CameraHelper(camera);ud.candidateFrustumHelper.name='NezukoCandidateCameraFrustum';ud.candidateFrustumHelper.setColors(0xff65c8,0xd63d9b,0xffffff,0x55ff88,0xff4466);ud.candidateFrustumHelper.material.depthTest=false;ud.candidateFrustumHelper.material.transparent=true;ud.candidateFrustumHelper.renderOrder=999;ud.candidateFrustumHelper.frustumCulled=false;scene.add(ud.candidateFrustumHelper);nezukoCameraFrustumHelpers.add(ud.candidateFrustumHelper)}ud.candidateFrustumHelper.visible=nezukoCameraFrustumsVisible;ud.candidateFrustumHelper.update();}
 const candidateGizmoObjects=new Map();
