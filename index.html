@@ -465,6 +465,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  ud.steeringVector={x:Math.sin(moveYaw),z:Math.cos(moveYaw)};
  ud.navigationMode=obj===boss?'OPTICAL_FLOW_STEERING':'TARGET_DIRECT_STEERING';
  ud.opticalFlowEnergy=Math.hypot(...(ud.opticalFlowRisk||[]));
+ if(showOpticalFlowGizmos&&obj===boss)updateNezukoOpticalFlowGizmo(obj,'boss');
  return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoCandidateSteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
