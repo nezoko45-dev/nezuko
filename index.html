@@ -232,7 +232,32 @@ function nextCell(start,goal){
  for(const q of n.links||[]){if(!q||cellBlocked(q))continue;const k=q.x+','+q.z;if(seen.has(k)||!segmentClear(n.x,n.z,q.x,q.z))continue;seen.add(k);came.set(k,n);queue.push(q)}}
  if(!found)return null;let cur=found,prev=found,guard=0;while(cur!==start&&guard++<900){prev=cur;cur=came.get(cur.x+','+cur.z);if(!cur)return null}return prev
 }
-function segmentClear(x1,z1,x2,z2){const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(2,Math.ceil(d/.7));for(let i=1;i<steps;i++){const t=i/steps;if(cellBlocked({x:x1+(x2-x1)*t,z:z1+(z2-z1)*t}))return false}return true}
+function segmentClear(x1,z1,x2,z2){
+ // Movement uses the real building AABBs, not the coarse 4-unit occupancy cells.
+ // navBox already includes a small safety expansion, so add only a compact actor margin.
+ const dx=x2-x1,dz=z2-z1,padding=.12;
+ for(const group of city.children)for(const obj of group.children){
+  const b=obj.userData?.navBox;if(!b||b.max.y<=.05)continue;
+  const minX=b.min.x-padding,maxX=b.max.x+padding,minZ=b.min.z-padding,maxZ=b.max.z+padding;
+  const startsInside=x1>=minX&&x1<=maxX&&z1>=minZ&&z1<=maxZ;
+  let enter=0,leave=1,hit=true;
+  for(const [origin,delta,min,max] of [[x1,dx,minX,maxX],[z1,dz,minZ,maxZ]]){
+   if(Math.abs(delta)<1e-9){if(origin<min||origin>max){hit=false;break}continue}
+   let a=(min-origin)/delta,c=(max-origin)/delta;if(a>c){const t=a;a=c;c=t}
+   enter=Math.max(enter,a);leave=Math.min(leave,c);
+   if(leave<enter){hit=false;break}
+  }
+  if(hit&&leave>=0&&enter<=1){
+   // If already overlapping due to a spawn/rounding edge, permit only a step that exits it.
+   if(startsInside){
+    const endOutside=x2<minX||x2>maxX||z2<minZ||z2>maxZ;
+    if(endOutside)continue;
+   }
+   return false;
+  }
+ }
+ return true;
+}
 // Candidate navigation without collision validation: select perimeter points around the
  // nearest obstacle intersecting the actor-to-target corridor, then steer through them.
  function nezukoMaskContainsPoint(actor,x,z){
