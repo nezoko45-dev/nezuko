@@ -442,9 +442,15 @@ function updateNezukoSpatialWaveGizmo(actor,key='boss'){
   }
   const echoLines=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x7df7ff,transparent:true,opacity:1,depthTest:false}));
   echoLines.renderOrder=101;group.add(echoLines);group.userData.echoLines=echoLines;
-  const echoPoints=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xff55bd,size:.42,sizeAttenuation:false,transparent:true,opacity:1,depthTest:false}));
+  const echoPoints=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xff55bd,size:.55,sizeAttenuation:false,transparent:true,opacity:1,depthTest:false}));
   echoPoints.renderOrder=102;group.add(echoPoints);group.userData.echoPoints=echoPoints;
-  group.userData.rings=rings;scene.add(group);nezukoSpatialWaveGizmos.set(key,group);
+  const echoRipples=[];
+  for(let j=0;j<32;j++){
+   const pts=[];for(let i=0;i<=32;i++){const a=i/32*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a),.39+j*.001,Math.sin(a)))}
+   const ripple=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xff7ac7,transparent:true,opacity:.95,depthTest:false}));
+   ripple.renderOrder=103;ripple.visible=false;group.add(ripple);echoRipples.push(ripple);
+  }
+  group.userData.echoRipples=echoRipples;group.userData.rings=rings;scene.add(group);nezukoSpatialWaveGizmos.set(key,group);
  }
  const scan=actor.userData?.spatialWaveScan;
  group.position.set(actor.position.x,0,actor.position.z);group.visible=showSpatialWaveGizmos;
@@ -455,9 +461,17 @@ function updateNezukoSpatialWaveGizmo(actor,key='boss'){
   const pointGeo=new THREE.BufferGeometry();pointGeo.setAttribute('position',new THREE.Float32BufferAttribute(pointPositions,3));
   const lines=group.userData.echoLines,points=group.userData.echoPoints;
   lines.geometry.dispose();lines.geometry=lineGeo;points.geometry.dispose();points.geometry=pointGeo;
+  for(let i=0;i<group.userData.echoRipples.length;i++){
+   const ripple=group.userData.echoRipples[i],hit=scan.hits[i];
+   ripple.visible=!!hit;if(hit)ripple.position.set(hit.x,0,hit.z);
+  }
  }
  const t=typeof elapsed==='number'?elapsed:0;
  for(const ring of group.userData.rings){const phase=((t*1.35+ring.userData.phase)%1);ring.scale.setScalar(.35+phase*12);ring.material.opacity=.98-phase*.35}
+ for(let i=0;i<group.userData.echoRipples.length;i++){
+  const ripple=group.userData.echoRipples[i];if(!ripple.visible)continue;
+  const phase=(t*1.8+i*.137)%1;ripple.scale.setScalar(.12+phase*.95);ripple.material.opacity=.95*(1-phase);
+ }
 }
 function nezukoObjectRaySteer(actor,target,range=16){const p=actor.position,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);if(dist<1e-7)return new THREE.Vector3();const fx=dx/dist,fz=dz/dist,look=Math.min(range,Math.max(3.2,dist)),time=(typeof elapsed==='number'?elapsed:0)*.035,seed=4907;actor.userData=actor.userData||{};const ud=actor.userData;const wave=nezukoSpatialWaveScan(actor);updateNezukoSpatialWaveGizmo(actor);let nearest=Infinity;for(const group of city.children)for(const object of group.children)if(object?.geometry&&object.userData?.navBox&&object.visible){object.updateWorldMatrix(true,false);const b=nezukoObjectRayBox.setFromObject(object),x=THREE.MathUtils.clamp(p.x,b.min.x,b.max.x),z=THREE.MathUtils.clamp(p.z,b.min.z,b.max.z);nearest=Math.min(nearest,Math.hypot(p.x-x,p.z-z))}const weight=Number.isFinite(nearest)?THREE.MathUtils.clamp((6-nearest)/6,0,1)*.52:0;if(!ud._perlinSide)ud._perlinSide=nezukoPerlinNoise(p.x*.17,p.z*.17,seed)>=0?1:-1;const findBest=side=>{const angles=[0];for(let a=15;a<=165;a+=15)angles.push(a*side);let best=null,bestScore=-Infinity;for(const degrees of angles){const a=degrees*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=fx*c-fz*sn,vz=fx*sn+fz*c,ex=p.x+vx*look,ez=p.z+vz*look;if(!segmentClear(p.x,p.z,ex,ez))continue;const noise=nezukoPerlinNoise(ex*.17+time,ez*.17-time,seed),alignment=vx*fx+vz*fz,heading=Math.atan2(vz,vx),index=((Math.round((heading<0?heading+Math.PI*2:heading)/(Math.PI*2)*wave.dirs)%wave.dirs)+wave.dirs)%wave.dirs,waveClearance=wave.clearance[index]/wave.maxRange,score=alignment*1.7+noise*weight+waveClearance*1.25;if(score>bestScore){bestScore=score;best={x:vx,z:vz,noise,degrees,waveClearance}}}return best};let best=findBest(ud._perlinSide);if(!best){ud._perlinSide*=-1;best=findBest(ud._perlinSide)}if(!best)return new THREE.Vector3();ud.nezukoNoiseValue=best.noise;ud.nezukoNoiseTurn=best.degrees;ud.nezukoPerlinSide=ud._perlinSide;ud.spatialWaveClearance=best.waveClearance;return new THREE.Vector3(best.x,0,best.z);}
 function curvedSteer(actor,target,speed,dt){
