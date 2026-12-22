@@ -475,7 +475,7 @@ function nezukoTargetVectorAt(x,z,target){
  for(const group of city.children)for(const object of group.children||[]){
   const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;
   const qx=THREE.MathUtils.clamp(x,b.min.x,b.max.x),qz=THREE.MathUtils.clamp(z,b.min.z,b.max.z),ox=x-qx,oz=z-qz,d=Math.hypot(ox,oz);
-  if(d>6||(!d&&x>b.min.x&&x<b.max.x&&z>b.min.z&&z<b.max.z))continue;
+  if(d>6)continue;
   let nx,nz;if(d>.001){nx=ox/d;nz=oz/d}else{const sides=[{d:x-b.min.x,x:-1,z:0},{d:b.max.x-x,x:1,z:0},{d:z-b.min.z,x:0,z:-1},{d:b.max.z-z,x:0,z:1}].sort((a,b)=>a.d-b.d);nx=sides[0].x;nz=sides[0].z}
   const w=THREE.MathUtils.clamp((6-d)/6,0,1),tx=-nz,tz=nx,side=(tx*fx+tz*fz)>=0?1:-1;
   vx+=nx*w*2.5+tx*side*w*1.3;vz+=nz*w*2.5+tz*side*w*1.3;
