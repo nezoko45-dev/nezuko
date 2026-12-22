@@ -472,7 +472,7 @@ function nezukoTargetVectorAt(x,z,target){
  const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1,fx=dx/len,fz=dz/len;
  let vx=fx*2.4,vz=fz*2.4;
  // Inspect only nearby streamed city objects and bend the local flow along one target-facing wall tangent.
- for(const group of city.children)for(const object of group.children||[]){
+ for(const group of loadedChunks.values())if(Math.abs(group.userData.chunkX-Math.floor(x/64))<=1&&Math.abs(group.userData.chunkZ-Math.floor(z/64))<=1)for(const object of group.children||[]){
   const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;
   const qx=THREE.MathUtils.clamp(x,b.min.x,b.max.x),qz=THREE.MathUtils.clamp(z,b.min.z,b.max.z),ox=x-qx,oz=z-qz,d=Math.hypot(ox,oz);
   if(d>6)continue;
@@ -507,6 +507,7 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  let waypoint=ud._targetVectorWaypoint;
  if(waypoint&&Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.72){if(ud._targetVectorKey)field.visited.set(ud._targetVectorKey,now);waypoint=null;ud._targetVectorWaypoint=null;ud._targetVectorKey=null}
  if(!waypoint&&best){waypoint=best.node;ud._targetVectorWaypoint=waypoint;ud._targetVectorKey=best.key}
+ if(field.visited.size>120){const oldest=field.visited.keys().next().value;field.visited.delete(oldest)}
  let vx=waypoint?waypoint.x-p.x:nezukoTargetVectorAt(p.x,p.z,target).x,vz=waypoint?waypoint.z-p.z:nezukoTargetVectorAt(p.x,p.z,target).z,n=Math.hypot(vx,vz)||1;vx/=n;vz/=n;
  const step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
  let mx=vx*step,mz=vz*step;
