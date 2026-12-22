@@ -493,21 +493,18 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
  const targetYaw=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist));
- let best=null,bestScore=-Infinity;
- for(let degrees=-165;degrees<=165;degrees+=15){
-  const yaw=targetYaw+degrees*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
+ const pick=side=>{let best=null,bestScore=-Infinity;for(let degrees=0;degrees<=165;degrees+=15){
+  const signed=degrees===0?0:degrees*side,yaw=targetYaw+signed*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
   if(!segmentClear(p.x,p.z,ex,ez))continue;
-  const noise=nezukoPerlinNoise(ex*.16+performance.now()*.000025,ez*.16-performance.now()*.000025,731);
-  const alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.35+noise*1.05-Math.abs(degrees)*.0008;
-  if(score>bestScore){bestScore=score;best={vx,vz,noise,degrees}}
- }
+  const noise=nezukoPerlinNoise(ex*.16+performance.now()*.000025,ez*.16-performance.now()*.000025,731),alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.35+noise*1.05-Math.abs(signed)*.0008;
+  if(score>bestScore)bestScore=score,best={vx,vz,noise,degrees:signed};
+ }return best};
+ let side=ud._perlinSide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._perlinSide=side}
  if(!best){ud.navigationMode='PERLIN_NO_CLEAR_DIRECTION';return false}
  const step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- const mx=best.vx*step,mz=best.vz*step;
- if(!segmentClear(p.x,p.z,p.x+mx,p.z+mz)){ud.navigationMode='PERLIN_STEP_BLOCKED';return false}
+ const mx=best.vx*step,mz=best.vz*step;if(!segmentClear(p.x,p.z,p.x+mx,p.z+mz)){ud.navigationMode='PERLIN_STEP_BLOCKED';return false}
  p.x+=mx;p.z+=mz;obj.rotation.y=Math.atan2(best.vx,best.vz);
- ud._opticalFlowHeading=obj.rotation.y;ud.steeringVector={x:best.vx,z:best.vz};
- ud.perlinNoiseValue=best.noise;ud.perlinTurn=best.degrees;ud.navigationMode='PERLIN_NOISE_STEERING';
+ ud._opticalFlowHeading=obj.rotation.y;ud.steeringVector={x:best.vx,z:best.vz};ud.perlinNoiseValue=best.noise;ud.perlinTurn=best.degrees;ud.navigationMode='PERLIN_NOISE_STEERING';
  if(showOpticalFlowGizmos&&obj===boss)updateNezukoOpticalFlowGizmo(obj,'boss');
  return true;
 }
