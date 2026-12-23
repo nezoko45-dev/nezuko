@@ -485,14 +485,14 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
  const targetYaw=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist)),time=performance.now()/1000,rays=[];
- nezukoSteeringRayGizmos.begin();
+ if(!Number.isFinite(ud._rayGizmoBase))ud._rayGizmoBase=(nezukoNextRayGizmoBase+=17);const rayBase=ud._rayGizmoBase;
  for(let i=0;i<17;i++){
   const base=(i-8)*18.75*Math.PI/180,wobble=Math.sin(time*(.61+(i%5)*.13)+i*2.399)*.13+Math.sin(time*(.39+(i%4)*.1)+i*1.713)*.075;
   const angle=base+wobble,yaw=targetYaw+angle,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look,clearPath=segmentClear(p.x,p.z,ex,ez);
-  nezukoSteeringRayGizmos.add(new THREE.Vector3(p.x,p.y+.25,p.z),new THREE.Vector3(ex,p.y+.25,ez),clearPath);
+  updateNezukoSteeringRayGizmo(rayBase+i,new THREE.Vector3(p.x,p.y+.25,p.z),new THREE.Vector3(ex,p.y+.25,ez),clearPath);
   rays.push({vx,vz,clearPath,degrees:angle*180/Math.PI});
  }
- nezukoSteeringRayGizmos.end();
+
  const pick=side=>{let best=null,bestScore=-Infinity;for(const ray of rays){
   if(!ray.clearPath)continue;if(side>0&&ray.degrees<-.01||side<0&&ray.degrees>.01)continue;
   const alignment=ray.vx*(dx/dist)+ray.vz*(dz/dist),score=alignment*2.35-Math.abs(ray.degrees)*.0008;
@@ -546,7 +546,11 @@ function nezukoVisibleObstacleRingYaw(actor,target,goalYaw){
  },end(){geometry.attributes.position.needsUpdate=true;geometry.attributes.color.needsUpdate=true;geometry.setDrawRange(0,count*2)},toggle(){enabled=!enabled;lines.visible=enabled;return enabled},setVisible(v){enabled=!!v;lines.visible=enabled}};
 }
 const nezukoObjectGizmos=createObjectRayGizmos(scene);
-const nezukoSteeringRayGizmos=createObjectRayGizmos(scene,17);
+let nezukoSteeringRayGizmosVisible=false,nezukoNextRayGizmoBase=0;const nezukoSteeringRayGizmoLines=[];
+function updateNezukoSteeringRayGizmo(index,a,b,clearPath){
+ let line=nezukoSteeringRayGizmoLines[index];if(!line){line=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x35ff8a,transparent:true,opacity:.92,depthTest:false}));line.frustumCulled=false;line.renderOrder=999;scene.add(line);nezukoSteeringRayGizmoLines[index]=line}
+ line.geometry.setFromPoints([a,b]);line.material.color.setHex(clearPath?0x35ff8a:0xff4055);line.visible=nezukoSteeringRayGizmosVisible;
+}
 const nezukoObjectRaycaster=new THREE.Raycaster(),nezukoObjectRayBox=new THREE.Box3(),nezukoObjectRayNpc=new THREE.Vector3(),nezukoObjectRayOrigin=new THREE.Vector3(),nezukoObjectRayDir=new THREE.Vector3(),nezukoObjectRaySum=new THREE.Vector3();
 function nezukoSpatialWaveScan(actor){
  const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;
@@ -704,7 +708,7 @@ const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb'
 },undefined,e=>{console.error(e);document.getElementById('message').textContent='MODEL LOAD FAILED';});
 function cycleAttack(){const key=attackClipKeys[attackCycleIndex++%attackClipKeys.length];if(clips[key]){play(key);currentState='attack';attackTimer=clips[key].duration;document.getElementById('message').textContent='NEZUKO: '+key;return key}return null}
 function play(key){if(!mixer||!clips[key])return;const a=mixer.clipAction(clips[key]);if(currentAction===a)return;a.reset();a.setLoop(key==='die'?THREE.LoopOnce:THREE.LoopRepeat,key==='die'?1:Infinity);a.clampWhenFinished=key==='die';a.fadeIn(.15);if(currentAction)currentAction.fadeOut(.12);a.play();currentAction=a;currentState=key}
-const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyG'&&!e.repeat){showCandidateGizmos=!showCandidateGizmos;for(const group of candidateGizmoObjects.values())group.visible=showCandidateGizmos;nezukoObjectGizmos.setVisible(showCandidateGizmos);nezukoSteeringRayGizmos.setVisible(showCandidateGizmos);}if(e.code==='KeyV'&&!e.repeat){nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const helper of nezukoCameraFrustumHelpers)helper.visible=nezukoCameraFrustumsVisible}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyG'&&!e.repeat){showCandidateGizmos=!showCandidateGizmos;for(const group of candidateGizmoObjects.values())group.visible=showCandidateGizmos;nezukoObjectGizmos.setVisible(showCandidateGizmos);nezukoSteeringRayGizmosVisible=showCandidateGizmos;for(const line of nezukoSteeringRayGizmoLines)if(line)line.visible=showCandidateGizmos;}if(e.code==='KeyV'&&!e.repeat){nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const helper of nezukoCameraFrustumHelpers)helper.visible=nezukoCameraFrustumsVisible}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
 function face(obj,target){const yaw=Math.atan2(target.x-obj.position.x,target.z-obj.position.z);obj.rotation.y=yaw;}
 function burst(pos,color=0xff4c9a,count=60){const geo=new THREE.BufferGeometry(),arr=new Float32Array(count*3),vel=[];for(let i=0;i<count;i++){arr[i*3]=pos.x;arr[i*3+1]=pos.y;arr[i*3+2]=pos.z;vel.push(new THREE.Vector3((Math.random()-.5)*5,Math.random()*5,(Math.random()-.5)*5))}geo.setAttribute('position',new THREE.BufferAttribute(arr,3));const mat=new THREE.PointsMaterial({color,size:.13,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false});const pts=new THREE.Points(geo,mat);scene.add(pts);let t=0;effects.push(dt=>{t+=dt;const a=geo.attributes.position;for(let i=0;i<count;i++){a.array[i*3]+=vel[i].x*dt;a.array[i*3+1]+=vel[i].y*dt-2*dt*t;a.array[i*3+2]+=vel[i].z*dt}a.needsUpdate=true;mat.opacity=Math.max(0,1-t/1.1);if(t>1.1){scene.remove(pts);geo.dispose();mat.dispose();return true}})}
 const effects=[];let fireTrailClock=0,contactDamageClock=0,clawRakeClock=0;function leaveFire(pos){const flame=new THREE.Mesh(new THREE.ConeGeometry(.22,.65,7),new THREE.MeshBasicMaterial({color:Math.random()<.5?0xff4b16:0xffb52e,transparent:true,opacity:.9}));flame.position.set(pos.x,.32,pos.z);flame.rotation.z=(Math.random()-.5)*.5;scene.add(flame);let t=0;effects.push(dt=>{t+=dt;flame.position.y=.32+t*.45;flame.scale.multiplyScalar(1-dt*.7);flame.material.opacity=Math.max(0,.9-t/1.1);if(t>1.1){scene.remove(flame);flame.geometry.dispose();flame.material.dispose();return true}})}
