@@ -481,7 +481,7 @@ function nezukoTargetVectorAt(x,z,target){
  }
  const n=Math.hypot(vx,vz)||1;return {x:vx/n,z:vz/n};
 }
-function followNezukoVectorField(obj,tx,tz,speed,dt){
+function followNezukoRaySteering(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
  const targetYaw=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist)),time=performance.now()/1000,rays=[];
@@ -505,7 +505,7 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  p.x+=mx;p.z+=mz;obj.rotation.y=Math.atan2(best.vx,best.vz);
  ud.steeringVector={x:best.vx,z:best.vz};ud.rayTurn=best.degrees;ud.navigationMode='INDEPENDENT_RAY_STEERING';return true;
 }
-function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
+function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoRaySteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
   const ud=actor.userData||(actor.userData={});
   ud.candidateRay=null;
