@@ -11,6 +11,15 @@ import * as THREE from 'three';
 import {AnimationMixer} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 let player;
+function curlNoise2D(x,z,time,seed=0){
+ const fade=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+ const hash=(ix,iy,iz)=>{let h=(Math.imul(ix|0,374761393)^Math.imul(iy|0,668265263)^Math.imul(iz|0,1442695041)^Math.imul(seed|0,1274126177))|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/2147483647.5-1};
+ const noise=(a,b,c)=>{const ix=Math.floor(a),iy=Math.floor(b),iz=Math.floor(c),u=fade(a-ix),v=fade(b-iy),w=fade(c-iz);const x00=mix(hash(ix,iy,iz),hash(ix+1,iy,iz),u),x10=mix(hash(ix,iy+1,iz),hash(ix+1,iy+1,iz),u),x01=mix(hash(ix,iy,iz+1),hash(ix+1,iy,iz+1),u),x11=mix(hash(ix,iy+1,iz+1),hash(ix+1,iy+1,iz+1),u);return mix(mix(x00,x10,v),mix(x01,x11,v),w)};
+ const px=x*.115,pz=z*.115,pt=time*.19,eps=.055;
+ const dx=(noise(px+eps,pz,pt)-noise(px-eps,pz,pt))/(2*eps);
+ const dz=(noise(px,pz+eps,pt)-noise(px,pz-eps,pt))/(2*eps);
+ const len=Math.hypot(dx,dz)||1;return {x:dz/len,z:-dx/len};
+}
 function cameraWallTraceYaw(px,pz,targetYaw,boxes,padding=.35){
  const dx=Math.sin(targetYaw),dz=Math.cos(targetYaw);let best=null,bestT=Infinity;
  for(const b of boxes){if(!b||![b.minX,b.maxX,b.minZ,b.maxZ].every(Number.isFinite))continue;
@@ -482,29 +491,15 @@ function nezukoTargetVectorAt(x,z,target){
  const n=Math.hypot(vx,vz)||1;return {x:vx/n,z:vz/n};
 }
 function followNezukoRaySteering(obj,tx,tz,speed,dt){
- const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
- const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
- const targetYaw=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist)),time=performance.now()/1000,rays=[];
- if(!Number.isFinite(ud._rayGizmoBase))ud._rayGizmoBase=(nezukoNextRayGizmoBase+=17);const rayBase=ud._rayGizmoBase;
- for(let i=0;i<17;i++){
-  const base=(i-8)*18.75*Math.PI/180,wobble=Math.sin(time*(.61+(i%5)*.13)+i*2.399)*.13+Math.sin(time*(.39+(i%4)*.1)+i*1.713)*.075;
-  const angle=base+wobble,yaw=targetYaw+angle,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look,clearPath=segmentClear(p.x,p.z,ex,ez);
-  updateNezukoSteeringRayGizmo(rayBase+i,new THREE.Vector3(p.x,p.y+.25,p.z),new THREE.Vector3(ex,p.y+.25,ez),clearPath);
-  rays.push({vx,vz,clearPath,degrees:angle*180/Math.PI});
+  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
+  if(fd<=0||speed<=0||dist<.9)return false;if(!Number.isFinite(ud._curlSeed))ud._curlSeed=Math.random()*10000;
+  const flow=curlNoise2D(p.x,p.z,performance.now()/1000,ud._curlSeed),fx=dx/dist,fz=dz/dist;let side=ud._curlSide||((fx*flow.z-fz*flow.x)>=0?1:-1);
+  const dir=s=>{let x=fx+flow.x*.95*s,z=fz+flow.z*.95*s,n=Math.hypot(x,z)||1;return {x:x/n,z:z/n}};
+  let v=dir(side),step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;const look=Math.max(step,1.4);
+  if(!segmentClear(p.x,p.z,p.x+v.x*look,p.z+v.z*look)){side=-side;v=dir(side);if(!segmentClear(p.x,p.z,p.x+v.x*look,p.z+v.z*look)){ud.navigationMode='CURL_COLLISION_HOLD';return false}}
+  ud._curlSide=side;if(!segmentClear(p.x,p.z,p.x+v.x*step,p.z+v.z*step)){ud.navigationMode='CURL_STEP_BLOCKED';return false}
+  p.x+=v.x*step;p.z+=v.z*step;obj.rotation.y=Math.atan2(v.x,v.z);ud.steeringVector={x:v.x,z:v.z};ud.navigationMode='CURL_NOISE_STEERING';return true;
  }
-
- const pick=side=>{let best=null,bestScore=-Infinity;for(const ray of rays){
-  if(!ray.clearPath)continue;if(side>0&&ray.degrees<-.01||side<0&&ray.degrees>.01)continue;
-  const alignment=ray.vx*(dx/dist)+ray.vz*(dz/dist),score=alignment*2.35-Math.abs(ray.degrees)*.0008;
-  if(score>bestScore){bestScore=score;best=ray}
- }return best};
- let side=ud._raySide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._raySide=side}
- if(!best){ud.navigationMode='RAYS_NO_CLEAR_DIRECTION';return false}
- const step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- const mx=best.vx*step,mz=best.vz*step;if(!segmentClear(p.x,p.z,p.x+mx,p.z+mz)){ud.navigationMode='RAYS_STEP_BLOCKED';return false}
- p.x+=mx;p.z+=mz;obj.rotation.y=Math.atan2(best.vx,best.vz);
- ud.steeringVector={x:best.vx,z:best.vz};ud.rayTurn=best.degrees;ud.navigationMode='INDEPENDENT_RAY_STEERING';return true;
-}
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoRaySteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
   const ud=actor.userData||(actor.userData={});
