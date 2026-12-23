@@ -500,7 +500,7 @@ function followNezukoCurlSteering(obj,tx,tz,speed,dt){
   ud._curlSide=side;if(!segmentClear(p.x,p.z,p.x+v.x*step,p.z+v.z*step)){ud.navigationMode='CURL_STEP_BLOCKED';return false}
   p.x+=v.x*step;p.z+=v.z*step;obj.rotation.y=Math.atan2(v.x,v.z);ud.steeringVector={x:v.x,z:v.z};ud.navigationMode='CURL_NOISE_STEERING';return true;
  }
-function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoRaySteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
+function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoCurlSteering(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
   const ud=actor.userData||(actor.userData={});
   ud.candidateRay=null;
@@ -527,20 +527,7 @@ function nezukoVisibleObstacleRingYaw(actor,target,goalYaw){
  }
  return bestYaw;
 }
- function createObjectRayGizmos(parent,maxRays=40){
- const positions=new Float32Array(maxRays*6),colors=new Float32Array(maxRays*6),geometry=new THREE.BufferGeometry();
- geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
- geometry.setAttribute('color',new THREE.BufferAttribute(colors,3).setUsage(THREE.DynamicDrawUsage));
- const material=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.92,depthTest:true});
- const lines=new THREE.LineSegments(geometry,material);lines.frustumCulled=false;lines.visible=false;parent.add(lines);
- let count=0,enabled=false;
- return {begin(){count=0},add(a,b,clear){if(count>=maxRays)return;const i=count++*6;
-  positions[i]=a.x;positions[i+1]=a.y;positions[i+2]=a.z;positions[i+3]=b.x;positions[i+4]=b.y;positions[i+5]=b.z;
-  const r=clear?.12:1,g=clear?1:.12,bv=clear?.22:.12;
-  colors[i]=r;colors[i+1]=g;colors[i+2]=bv;colors[i+3]=r;colors[i+4]=g;colors[i+5]=bv;
- },end(){geometry.attributes.position.needsUpdate=true;geometry.attributes.color.needsUpdate=true;geometry.setDrawRange(0,count*2)},toggle(){enabled=!enabled;lines.visible=enabled;return enabled},setVisible(v){enabled=!!v;lines.visible=enabled}};
-}
-const nezukoObjectGizmos=createObjectRayGizmos(scene);
+ 
 const nezukoObjectRaycaster=new THREE.Raycaster(),nezukoObjectRayBox=new THREE.Box3(),nezukoObjectRayNpc=new THREE.Vector3(),nezukoObjectRayOrigin=new THREE.Vector3(),nezukoObjectRayDir=new THREE.Vector3(),nezukoObjectRaySum=new THREE.Vector3();
 function nezukoSpatialWaveScan(actor){
  const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;
@@ -698,7 +685,7 @@ const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb'
 },undefined,e=>{console.error(e);document.getElementById('message').textContent='MODEL LOAD FAILED';});
 function cycleAttack(){const key=attackClipKeys[attackCycleIndex++%attackClipKeys.length];if(clips[key]){play(key);currentState='attack';attackTimer=clips[key].duration;document.getElementById('message').textContent='NEZUKO: '+key;return key}return null}
 function play(key){if(!mixer||!clips[key])return;const a=mixer.clipAction(clips[key]);if(currentAction===a)return;a.reset();a.setLoop(key==='die'?THREE.LoopOnce:THREE.LoopRepeat,key==='die'?1:Infinity);a.clampWhenFinished=key==='die';a.fadeIn(.15);if(currentAction)currentAction.fadeOut(.12);a.play();currentAction=a;currentState=key}
-const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyG'&&!e.repeat){showCandidateGizmos=!showCandidateGizmos;for(const group of candidateGizmoObjects.values())group.visible=showCandidateGizmos;nezukoObjectGizmos.setVisible(showCandidateGizmos);}if(e.code==='KeyV'&&!e.repeat){nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const helper of nezukoCameraFrustumHelpers)helper.visible=nezukoCameraFrustumsVisible}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyG'&&!e.repeat){showCandidateGizmos=!showCandidateGizmos;for(const group of candidateGizmoObjects.values())group.visible=showCandidateGizmos;}if(e.code==='KeyV'&&!e.repeat){nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const helper of nezukoCameraFrustumHelpers)helper.visible=nezukoCameraFrustumsVisible}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
 function face(obj,target){const yaw=Math.atan2(target.x-obj.position.x,target.z-obj.position.z);obj.rotation.y=yaw;}
 function burst(pos,color=0xff4c9a,count=60){const geo=new THREE.BufferGeometry(),arr=new Float32Array(count*3),vel=[];for(let i=0;i<count;i++){arr[i*3]=pos.x;arr[i*3+1]=pos.y;arr[i*3+2]=pos.z;vel.push(new THREE.Vector3((Math.random()-.5)*5,Math.random()*5,(Math.random()-.5)*5))}geo.setAttribute('position',new THREE.BufferAttribute(arr,3));const mat=new THREE.PointsMaterial({color,size:.13,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false});const pts=new THREE.Points(geo,mat);scene.add(pts);let t=0;effects.push(dt=>{t+=dt;const a=geo.attributes.position;for(let i=0;i<count;i++){a.array[i*3]+=vel[i].x*dt;a.array[i*3+1]+=vel[i].y*dt-2*dt*t;a.array[i*3+2]+=vel[i].z*dt}a.needsUpdate=true;mat.opacity=Math.max(0,1-t/1.1);if(t>1.1){scene.remove(pts);geo.dispose();mat.dispose();return true}})}
 const effects=[];let fireTrailClock=0,contactDamageClock=0,clawRakeClock=0;function leaveFire(pos){const flame=new THREE.Mesh(new THREE.ConeGeometry(.22,.65,7),new THREE.MeshBasicMaterial({color:Math.random()<.5?0xff4b16:0xffb52e,transparent:true,opacity:.9}));flame.position.set(pos.x,.32,pos.z);flame.rotation.z=(Math.random()-.5)*.5;scene.add(flame);let t=0;effects.push(dt=>{t+=dt;flame.position.y=.32+t*.45;flame.scale.multiplyScalar(1-dt*.7);flame.material.opacity=Math.max(0,.9-t/1.1);if(t>1.1){scene.remove(flame);flame.geometry.dispose();flame.material.dispose();return true}})}
