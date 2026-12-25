@@ -469,48 +469,40 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  ud.opticalFlowEnergy=Math.hypot(...(ud.opticalFlowRisk||[]));
  return true;
 }
-function nezukoTargetVectorAt(x,z,target){
- const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1;
- const steering={x:dx/len,z:dz/len},repulsion={x:0,z:0},tangent={x:0,z:0},range=5.4;
+function nezukoTargetVectorAt(x,z,target,guide=null){
+ const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1,steering={x:dx/len,z:dz/len},repulsion={x:0,z:0},tangent={x:0,z:0},direction=guide||steering,range=5.4;
  for(const group of loadedChunks.values())if(Math.abs(group.userData.chunkX-Math.floor(x/64))<=1&&Math.abs(group.userData.chunkZ-Math.floor(z/64))<=1)for(const object of group.children||[]){
-  const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;
-  const minX=b.min.x-.48,maxX=b.max.x+.48,minZ=b.min.z-.48,maxZ=b.max.z+.48;
-  const qx=THREE.MathUtils.clamp(x,minX,maxX),qz=THREE.MathUtils.clamp(z,minZ,maxZ);
-  let nx=x-qx,nz=z-qz,d=Math.hypot(nx,nz);
-  if(d>.001){nx/=d;nz/=d}else{
-   const sides=[{d:x-minX,x:-1,z:0},{d:maxX-x,x:1,z:0},{d:z-minZ,x:0,z:-1},{d:maxZ-z,x:0,z:1}].sort((u,v)=>u.d-v.d);
-   nx=sides[0].x;nz=sides[0].z;d=0;
-  }
-  if(d>=range)continue;
-  const influence=(range-d)/range,normal=1.25*influence*influence;
-  repulsion.x+=nx*normal;repulsion.z+=nz*normal;
-  let tx=-nz,tz=nx;if(tx*steering.x+tz*steering.z<0){tx=-tx;tz=-tz}
-  const side=.72*influence*influence;
-  tangent.x+=tx*side;tangent.z+=tz*side;
+  const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;const minX=b.min.x-.48,maxX=b.max.x+.48,minZ=b.min.z-.48,maxZ=b.max.z+.48,qx=THREE.MathUtils.clamp(x,minX,maxX),qz=THREE.MathUtils.clamp(z,minZ,maxZ);let nx=x-qx,nz=z-qz,d=Math.hypot(nx,nz);
+  if(d>.001){nx/=d;nz/=d}else{const sides=[{d:x-minX,x:-1,z:0},{d:maxX-x,x:1,z:0},{d:z-minZ,x:0,z:-1},{d:maxZ-z,x:0,z:1}].sort((u,v)=>u.d-v.d);nx=sides[0].x;nz=sides[0].z;d=0}
+  if(d>=range)continue;const influence=(range-d)/range,normal=1.25*influence*influence;repulsion.x+=nx*normal;repulsion.z+=nz*normal;let tx=-nz,tz=nx;if(tx*direction.x+tz*direction.z<0){tx=-tx;tz=-tz}const side=.72*influence*influence;tangent.x+=tx*side;tangent.z+=tz*side;
  }
- const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};
- cap(repulsion,1.35);cap(tangent,.9);
- return {steering,repulsion,tangent};
+ const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};cap(repulsion,1.35);cap(tangent,.9);return {steering,repulsion,tangent};
 }
 function followNezukoVectorField(obj,tx,tz,speed,dt){
- const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
- const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
- const forces=nezukoTargetVectorAt(p.x,p.z,{x:tx,z:tz});
- const desired={x:forces.steering.x+forces.repulsion.x*.9+forces.tangent.x*.75,z:forces.steering.z+forces.repulsion.z*.9+forces.tangent.z*.75};
- const dl=Math.hypot(desired.x,desired.z)||1;desired.x/=dl;desired.z/=dl;
- const heading=Number.isFinite(ud._objectFieldHeading)?ud._objectFieldHeading:(obj.rotation.y||Math.atan2(dx,dz));
- const hx=Math.sin(heading),hz=Math.cos(heading),step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- let chosen=null;const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180];
- for(let i=0;i<angles.length;i++){
-  const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),cx=desired.x*c-desired.z*sn,cz=desired.x*sn+desired.z*c;
-  if(!segmentClear(p.x,p.z,p.x+cx*step,p.z+cz*step))continue;
-  const score=(cx*forces.steering.x+cz*forces.steering.z)*1.05+(cx*forces.repulsion.x+cz*forces.repulsion.z)*.72+(cx*forces.tangent.x+cz*forces.tangent.z)*.62+(cx*hx+cz*hz)*.04-i*.00001;
-  if(!chosen||score>chosen.score)chosen={x:cx,z:cz,score};
+ const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
+ if(fd<=0||speed<=0||dist<.9)return false;
+ const target={x:tx,z:tz},base=nezukoTargetVectorAt(p.x,p.z,target,null),step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
+ const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400&&old.tx===Math.round(tx*2)&&old.tz===Math.round(tz*2),mx=same?old.x:base.steering.x,mz=same?old.z:base.steering.z;
+ let selected=null;
+ for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=base.steering.x*c-base.steering.z*sn,vz=base.steering.x*sn+base.steering.z*c;
+  if(!segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step))continue;
+  const score=vx*base.steering.x*1.15+(vx*base.repulsion.x+vz*base.repulsion.z)*.8+(vx*mx+vz*mz)*.48-i*.00001;
+  if(!selected||score>selected.score)selected={x:vx,z:vz,score};
  }
- if(!chosen){ud.navigationMode='THREE_BEHAVIOR_BLOCKED';return false}
+ if(!selected){ud.navigationMode='STEERMEMORY_BLOCKED';return false}
+ const sl=Math.hypot(selected.x,selected.z)||1,remember={x:selected.x/sl,z:selected.z/sl};
+ ud._steerMemory={x:remember.x,z:remember.z,time:now,tx:Math.round(tx*2),tz:Math.round(tz*2)};
+ const guided=nezukoTargetVectorAt(p.x,p.z,target,remember),desired={x:remember.x+guided.tangent.x*.85,z:remember.z+guided.tangent.z*.85},dl=Math.hypot(desired.x,desired.z)||1;
+ desired.x/=dl;desired.z/=dl;let chosen=null;
+ for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=desired.x*c-desired.z*sn,vz=desired.x*sn+desired.z*c;
+  if(!segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step))continue;
+  const score=(vx*remember.x+vz*remember.z)*1.25+(vx*guided.tangent.x+vz*guided.tangent.z)*.9+(vx*guided.repulsion.x+vz*guided.repulsion.z)*.35-i*.00001;
+  if(!chosen||score>chosen.score)chosen={x:vx,z:vz,score};
+ }
+ if(!chosen){ud.navigationMode='STEERMEMORY_BLOCKED';return false}
  p.x+=chosen.x*step;p.z+=chosen.z*step;obj.rotation.y=Math.atan2(chosen.x,chosen.z);
- ud._objectFieldHeading=obj.rotation.y;ud.steeringVector={x:chosen.x,z:chosen.z};
- ud.navigationMode='REPULSION_STEERING_TANGENT';return true;
+ ud._steerMemory.x=chosen.x;ud._steerMemory.z=chosen.z;ud._objectFieldHeading=obj.rotation.y;ud.steeringVector={x:chosen.x,z:chosen.z};
+ ud.navigationMode='REPULSION_STEERING_MEMORY_TANGENT';return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
