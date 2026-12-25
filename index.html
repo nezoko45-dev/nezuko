@@ -10,8 +10,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script type="module">
 import * as THREE from 'three';
+import * as YUKA from 'https://cdn.jsdelivr.net/npm/yuka@0.7.8/build/yuka.module.js';
 import {AnimationMixer} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const gameYukaNav={mesh:null,mask:null,version:0};
+function buildGameYukaNav(mask){if(!mask?.geometry?.attributes?.position)return null;mask.updateMatrixWorld(true);const g=mask.geometry,a=g.attributes.position,idx=g.index?.array,polys=[],count=idx?idx.length/3:a.count/3;for(let i=0;i<count;i++){const ids=idx?[idx[i*3],idx[i*3+1],idx[i*3+2]]:[i*3,i*3+1,i*3+2];const pts=ids.map(k=>{const v=new THREE.Vector3().fromBufferAttribute(a,k);mask.localToWorld(v);return v});const area=(pts[1].x-pts[0].x)*(pts[2].z-pts[0].z)-(pts[1].z-pts[0].z)*(pts[2].x-pts[0].x);if(Math.abs(area)<1e-7)continue;if(area<0)[pts[1],pts[2]]=[pts[2],pts[1]];const poly=new YUKA.Polygon();poly.fromContour(pts.map(v=>new YUKA.Vector3(v.x,v.y,v.z)));polys.push(poly)}if(!polys.length)return null;const nav=new YUKA.NavMesh();nav.fromPolygons(polys);gameYukaNav.mesh=nav;gameYukaNav.mask=mask;gameYukaNav.version++;return nav}
+function gameYukaWaypoint(root,targetX,targetZ){const nav=gameYukaNav.mesh,p=root?.position;if(!nav||!p||!Number.isFinite(targetX)||!Number.isFinite(targetZ))return null;const ud=root.userData||(root.userData={}),now=performance.now();let c=ud._yukaMaskPath;if(!c||now-c.at>420||Math.hypot(c.tx-targetX,c.tz-targetZ)>1.15||c.version!==gameYukaNav.version){let path=[];try{path=nav.findPath(new YUKA.Vector3(p.x,p.y,p.z),new YUKA.Vector3(targetX,p.y,targetZ))||[]}catch(e){}c=ud._yukaMaskPath={at:now,tx:targetX,tz:targetZ,version:gameYukaNav.version,path,index:1}}if(!c.path||c.path.length<2)return null;while(c.index<c.path.length-1&&Math.hypot(c.path[c.index].x-p.x,c.path[c.index].z-p.z)<.85)c.index++;const q=c.path[Math.min(c.index,c.path.length-1)];return {x:q.x,z:q.z}}
+
 let player;
 
 function cameraWallTraceYaw(px,pz,targetYaw,boxes,padding=.35){
@@ -176,12 +181,13 @@ function nezukoRebuildJoinedFloorMask(){
 
  const geo=new THREE.ShapeGeometry(floorShape);
  if(!nezukoJoinedFloorMask){
-  nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:.22,depthWrite:false}));
+  nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x1769ff,side:THREE.DoubleSide,transparent:true,opacity:.2,depthWrite:false}));
   nezukoJoinedFloorMask.name='Nezuko_SingleContinuousGroundPlane_WithBuildingCutouts';
   Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});
   nezukoJoinedFloorMask.frustumCulled=false;
  }else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
  nezukoJoinedFloorMask.rotation.x=-Math.PI/2;nezukoJoinedFloorMask.position.y=.04;
+ buildGameYukaNav(nezukoJoinedFloorMask);
 }
 
 const chunkSize=64,loadedChunks=new Map();function generateChunk(cx,cz){const key=cx+','+cz;if(loadedChunks.has(key))return;const group=new THREE.Group();group.userData.chunkX=cx;group.userData.chunkZ=cz;for(let i=0;i<12;i++){const x=cx*chunkSize+(Math.random()-.5)*chunkSize,z=cz*chunkSize+(Math.random()-.5)*chunkSize;if(Math.abs(x)<16&&Math.abs(z)<20)continue;const w=5+Math.random()*10,d=5+Math.random()*10,h=8+Math.random()*32;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[Math.floor(Math.random()*4)]);b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;b.userData.navBox=new THREE.Box3().setFromObject(b).expandByVector(new THREE.Vector3(.04,0,.04));group.add(b)}city.add(group);loadedChunks.set(key,group);nezukoRebuildJoinedFloorMask()}function updateChunks(p){const cx=Math.floor(p.x/chunkSize),cz=Math.floor(p.z/chunkSize);for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++)generateChunk(x,z);for(const [key,g] of loadedChunks){if(Math.abs(g.userData.chunkX-cx)>3||Math.abs(g.userData.chunkZ-cz)>3){city.remove(g);g.traverse(o=>{if(o.isMesh)o.geometry.dispose()});loadedChunks.delete(key);nezukoRebuildJoinedFloorMask()}}}
@@ -640,6 +646,7 @@ function objectSoundDirection(root,hits,targetX,targetZ){
 }
 function nezukoBranchRaySteer(actor,targetX,targetZ,radius){
  const root=actor,p=root.position,ud=root.userData||(root.userData={});
+ const navTarget=gameYukaWaypoint(root,targetX,targetZ);if(navTarget){targetX=navTarget.x;targetZ=navTarget.z;}
  const dx=targetX-p.x,dz=targetZ-p.z,dist=Math.hypot(dx,dz);
  if(dist<.001)return {x:0,z:0,branch:false};
  const gx=dx/dist,gz=dz/dist;
