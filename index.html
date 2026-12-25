@@ -488,7 +488,7 @@ function nezukoTargetVectorAt(x,z,target,guide=null){
  }
  const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};cap(repulsion,1.35);cap(tangent,.9);return {steering,repulsion,tangent};
 }
-const NEZUKO_CANDIDATE_RANGE=23;
+const NEZUKO_CANDIDATE_RANGE=8;
 function nezukoCandidateWaypoint(obj,target){
  const p=obj.position,ud=obj.userData||(obj.userData={}),points=[];let best=null,bestScore=Infinity;
  for(const chunk of loadedChunks.values())for(const object of chunk.children||[]){
