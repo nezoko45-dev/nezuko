@@ -663,7 +663,7 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}
 function moveSurvivorDirectly(actor,tx,tz,speed,dt){
- const p=actor.position,dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz),fd=Math.min(Math.max(dt,0),.05);
+ const p=actor.position,fd=Math.min(Math.max(dt,0),.05),route=gameYukaWaypoint(actor,tx,tz),goal=route||{x:tx,z:tz},dx=goal.x-p.x,dz=goal.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<.08||fd<=0)return false;
  const travel=Math.min(speed*fd,dist-.04),mx=dx/dist*travel,mz=dz/dist*travel;
  let moved=false;
@@ -964,7 +964,14 @@ function perlinSteer(root,targetX,targetZ,radius,hits){
  root.userData._perlinSteerDiagnostics={noise,bend,mode:base.branch?'PERLIN_OBSTACLE_AVOID':'PERLIN_FLOW'};
  return {...base,x,z};
 }
-function directTargetSteer(root,targetX,targetZ,radius,hits){return npcContinuousTrailSteer(root,targetX,targetZ,perlinSteer(root,targetX,targetZ,radius,hits));}
+function directTargetSteer(root,targetX,targetZ,radius,hits){
+ const route=gameYukaWaypoint(root,targetX,targetZ),steerTarget=route||{x:targetX,z:targetZ};
+ const local=perlinSteer(root,steerTarget.x,steerTarget.z,radius,hits);
+ const result=npcContinuousTrailSteer(root,steerTarget.x,steerTarget.z,local);
+ const ud=root?.userData||(root&&(root.userData={}));
+ if(ud)ud._yukaPathDiagnostics={active:!!route,waypoint:route?{x:route.x,z:route.z}:null,version:gameYukaNav.version};
+ return {...result,yukaPathActive:!!route};
+}
 
 
 function npcHardSnapPositionToTrail(root,maxOffset=.55){
