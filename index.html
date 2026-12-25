@@ -488,31 +488,31 @@ function nezukoTargetVectorAt(x,z,target,guide=null){
  }
  const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};cap(repulsion,1.35);cap(tangent,.9);return {steering,repulsion,tangent};
 }
+const NEZUKO_CANDIDATE_RANGE=23;
+function nezukoCandidateWaypoint(obj,target){
+ const p=obj.position,ud=obj.userData||(obj.userData={}),points=[];let best=null,bestScore=Infinity;
+ for(const chunk of loadedChunks.values())for(const object of chunk.children||[]){
+  const b=object.userData?.navBox;if(!b||b.max.y<=.05)continue;
+  const cx=(b.min.x+b.max.x)*.5,cz=(b.min.z+b.max.z)*.5;
+  const near=Math.hypot(Math.max(0,Math.abs(cx-p.x)-(b.max.x-b.min.x)*.5),Math.max(0,Math.abs(cz-p.z)-(b.max.z-b.min.z)*.5));
+  if(near>NEZUKO_CANDIDATE_RANGE)continue;
+  const pad=.62,hx=(b.max.x-b.min.x)*.5+pad,hz=(b.max.z-b.min.z)*.5+pad;
+  const around=[{x:cx-hx,z:cz-hz},{x:cx,z:cz-hz},{x:cx+hx,z:cz-hz},{x:cx+hx,z:cz},{x:cx+hx,z:cz+hz},{x:cx,z:cz+hz},{x:cx-hx,z:cz+hz},{x:cx-hx,z:cz}];
+  for(const q of around){const clear=segmentClear(p.x,p.z,q.x,q.z),exit=segmentClear(q.x,q.z,target.x,target.z),approach=Math.hypot(q.x-p.x,q.z-p.z),to=Math.hypot(target.x-q.x,target.z-q.z),item={x:q.x,z:q.z,clear,exit,score:approach+to+(exit?0:Math.min(8,to*.18))};points.push(item);if(clear&&item.score<bestScore){bestScore=item.score;best=item}}
+ }
+ if(segmentClear(p.x,p.z,target.x,target.z)){const d=Math.hypot(target.x-p.x,target.z-p.z),step=Math.min(1.05,d);best={x:p.x+(target.x-p.x)/d*step,z:p.z+(target.z-p.z)/d*step}}
+ ud.candidatePositions=points;ud.selectedCandidate=best||null;return best;
+}
 function followNezukoVectorField(obj,tx,tz,speed,dt){
- const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
+ const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),target={x:tx,z:tz},dist=Math.hypot(tx-p.x,tz-p.z);
  if(fd<=0||speed<=0||dist<.9)return false;
- const target={x:tx,z:tz},base=nezukoTargetVectorAt(p.x,p.z,target,null),step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400,mx=same?old.x:base.steering.x,mz=same?old.z:base.steering.z;
- let selected=null;
- for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=base.steering.x*c-base.steering.z*sn,vz=base.steering.x*sn+base.steering.z*c;
-  if(!segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step))continue;
-  const score=vx*base.steering.x*1.15+(vx*base.repulsion.x+vz*base.repulsion.z)*.8+(vx*mx+vz*mz)*.48-i*.00001;
-  if(!selected||score>selected.score)selected={x:vx,z:vz,score};
- }
- if(!selected){ud.navigationMode='STEERMEMORY_BLOCKED';return false}
- const sl=Math.hypot(selected.x,selected.z)||1,remember={x:selected.x/sl,z:selected.z/sl};
- ud._steerMemory={x:remember.x,z:remember.z,time:now,tx:Math.round(tx*2),tz:Math.round(tz*2)};
- const guided=nezukoTargetVectorAt(p.x,p.z,target,remember),desired={x:remember.x+guided.tangent.x*.85,z:remember.z+guided.tangent.z*.85},dl=Math.hypot(desired.x,desired.z)||1;
- desired.x/=dl;desired.z/=dl;let chosen=null;
- for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=desired.x*c-desired.z*sn,vz=desired.x*sn+desired.z*c;
-  if(!segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step))continue;
-  const score=(vx*remember.x+vz*remember.z)*1.25+(vx*guided.tangent.x+vz*guided.tangent.z)*.9+(vx*guided.repulsion.x+vz*guided.repulsion.z)*.35-i*.00001;
-  if(!chosen||score>chosen.score)chosen={x:vx,z:vz,score};
- }
- if(!chosen){ud.navigationMode='STEERMEMORY_BLOCKED';return false}
- p.x+=chosen.x*step;p.z+=chosen.z*step;obj.rotation.y=Math.atan2(chosen.x,chosen.z);
- ud._steerMemory.x=chosen.x;ud._steerMemory.z=chosen.z;ud._objectFieldHeading=obj.rotation.y;ud.steeringVector={x:chosen.x,z:chosen.z};
- ud.navigationMode='REPULSION_STEERING_MEMORY_TANGENT';return true;
+ const now=performance.now();let m=ud.positionCandidateMemory;
+ const reached=m&&Math.hypot(m.x-p.x,m.z-p.z)<.38,blocked=m&&!segmentClear(p.x,p.z,m.x,m.z),shift=m?Math.hypot(tx-m.tx,tz-m.tz):Infinity;
+ if(!m||reached||blocked||shift>2.25||now-m.time>1100){const next=nezukoCandidateWaypoint(obj,target);if(!next){ud.positionCandidateMemory=null;ud.navigationMode='POSITION_CANDIDATE_NO_ROUTE';return false}m=ud.positionCandidateMemory={x:next.x,z:next.z,tx,tz,time:now}}
+ ud.selectedCandidate={x:m.x,z:m.z};const dx=m.x-p.x,dz=m.z-p.z,len=Math.hypot(dx,dz);if(len<.001)return false;
+ const step=Math.min(speed*fd,len),vx=dx/len,vz=dz/len,nx=p.x+vx*step,nz=p.z+vz*step;
+ if(!segmentClear(p.x,p.z,nx,nz)){ud.positionCandidateMemory=null;return false}
+ p.x=nx;p.z=nz;obj.rotation.y=Math.atan2(vx,vz);ud.steeringVector={x:vx,z:vz};ud._objectFieldHeading=obj.rotation.y;ud.navigationMode='OBJECT_CANDIDATE_MEMORY';return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
@@ -599,75 +599,16 @@ function updateSteeringGizmo(actor,key,color){
 
 
 function updateCandidateGizmo(actor,key='boss'){
- let group=candidateGizmoObjects.get(key);
- if(!group){group=new THREE.Group();scene.add(group);candidateGizmoObjects.set(key,group)}
- group.visible=showCandidateGizmos;
- if(!showCandidateGizmos)return;
- const points=[...(actor?.userData?.candidatePositions||[]),...(actor?.userData?.nezukoWorldSampleQueue||[])];
- let dots=group.userData.dots;
- if(!dots){
-  const geometry=new THREE.BufferGeometry(),material=new THREE.PointsMaterial({color:0xffbd55,size:.24,sizeAttenuation:true,depthTest:false});
-  dots=new THREE.Points(geometry,material);dots.renderOrder=20;group.add(dots);group.userData.dots=dots;
- }
- const positions=new Float32Array(points.length*3);
- for(let i=0;i<points.length;i++){positions[i*3]=points[i].x;positions[i*3+1]=.28;positions[i*3+2]=points[i].z}
- dots.geometry.dispose();dots.geometry=new THREE.BufferGeometry();dots.geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
- let selected=group.userData.selected;
- if(!selected){selected=new THREE.Mesh(new THREE.SphereGeometry(.34,12,10),new THREE.MeshBasicMaterial({color:0x39ff91,depthTest:false}));selected.renderOrder=21;group.add(selected);group.userData.selected=selected}
- const pick=actor?.userData?.selectedCandidate;
- selected.visible=!!pick;
- if(pick)selected.position.set(pick.x,.42,pick.z);
- // Draw every tested candidate ray: green means clear, red means blocked.
- let allCandidateRays=group.userData.allCandidateRays;
- if(!allCandidateRays){
-  allCandidateRays=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.8,depthTest:false}));
-  allCandidateRays.renderOrder=22;group.add(allCandidateRays);group.userData.allCandidateRays=allCandidateRays;
- }
- const rayTests=actor?.userData?.candidateRayCandidates||[];
- const rayPositions=[],rayColors=[];
- for(const q of rayTests){
-  rayPositions.push(actor.position.x,.34,actor.position.z,q.x,.34,q.z);
-  const color=q.clear?new THREE.Color(0x38e879):new THREE.Color(0xff4545);
-  rayColors.push(color.r,color.g,color.b,color.r,color.g,color.b);
- }
- allCandidateRays.geometry.dispose();
- allCandidateRays.geometry=new THREE.BufferGeometry();
- allCandidateRays.geometry.setAttribute('position',new THREE.Float32BufferAttribute(rayPositions,3));
- allCandidateRays.geometry.setAttribute('color',new THREE.Float32BufferAttribute(rayColors,3));
- allCandidateRays.visible=rayTests.length>0;
- // Draw the target LOS ray and the active candidate ray.
- let candidateLine=group.userData.candidateLine;
- if(!candidateLine){
-  candidateLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffbd55,transparent:true,opacity:1,depthTest:false}));
-  candidateLine.renderOrder=23;group.add(candidateLine);group.userData.candidateLine=candidateLine;
- }
- const activeRay=actor?.userData?.candidateRay;
- if(activeRay){
-  candidateLine.geometry.dispose();
-  candidateLine.geometry=new THREE.BufferGeometry().setFromPoints([
-   new THREE.Vector3(activeRay.originX,.4,activeRay.originZ),
-   new THREE.Vector3(activeRay.endX,.4,activeRay.endZ)
-  ]);
-  candidateLine.visible=true;
- }else candidateLine.visible=false;
- let losLine=group.userData.losLine;
- if(!losLine){
-  losLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x55ddff,transparent:true,opacity:.9,depthTest:false}));
-  losLine.renderOrder=22;group.add(losLine);group.userData.losLine=losLine;
- }
- const target=typeof bossTarget!=='undefined'&&bossTarget?bossTarget.position:null;
- if(target){
-  losLine.geometry.dispose();
-  losLine.geometry=new THREE.BufferGeometry().setFromPoints([
-   new THREE.Vector3(actor.position.x,.36,actor.position.z),
-   new THREE.Vector3(target.x,.36,target.z)
-  ]);
-  losLine.material.color.set(actor.userData?.losBlocked?0xff3030:0x55ddff);
-  losLine.visible=true;
- }else losLine.visible=false;
+ let group=candidateGizmoObjects.get(key);if(!group){group=new THREE.Group();scene.add(group);candidateGizmoObjects.set(key,group)}
+ group.visible=showCandidateGizmos;if(!showCandidateGizmos)return;
+ const points=actor?.userData?.candidatePositions||[];
+ let dots=group.userData.dots;if(!dots){dots=new THREE.Group();group.add(dots);group.userData.dots=dots}
+ while(dots.children.length){const m=dots.children[0];dots.remove(m);m.geometry?.dispose();m.material?.dispose()}
+ for(const q of points){const m=new THREE.Mesh(new THREE.SphereGeometry(.12,7,6),new THREE.MeshBasicMaterial({color:q.clear?(q.exit?0x39e879:0xffc04a):0xff4545,depthTest:false}));m.position.set(q.x,.3,q.z);dots.add(m)}
+ let selected=group.userData.selected;if(!selected){selected=new THREE.Mesh(new THREE.SphereGeometry(.28,10,8),new THREE.MeshBasicMaterial({color:0x39ff91,depthTest:false}));group.add(selected);group.userData.selected=selected}
+ const pick=actor?.userData?.selectedCandidate;selected.visible=!!pick;if(pick)selected.position.set(pick.x,.4,pick.z);
 }
 
-const navMap=new Map(nav.map(n=>[n.x+','+n.z,n])),navKeys=new Set(navMap.keys());let gridCenterX=NaN,gridCenterZ=NaN;
 function ensureGridAround(p){
  const cx=Math.round(p.x/cell),cz=Math.round(p.z/cell),radius=12;
  // Coverage is shared by all actors; don't re-expand for each actor every frame.
@@ -699,7 +640,7 @@ const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb'
 },undefined,e=>{console.error(e);document.getElementById('message').textContent='MODEL LOAD FAILED';});
 function cycleAttack(){const key=attackClipKeys[attackCycleIndex++%attackClipKeys.length];if(clips[key]){play(key);currentState='attack';attackTimer=clips[key].duration;document.getElementById('message').textContent='NEZUKO: '+key;return key}return null}
 function play(key){if(!mixer||!clips[key])return;const a=mixer.clipAction(clips[key]);if(currentAction===a)return;a.reset();a.setLoop(key==='die'?THREE.LoopOnce:THREE.LoopRepeat,key==='die'?1:Infinity);a.clampWhenFinished=key==='die';a.fadeIn(.15);if(currentAction)currentAction.fadeOut(.12);a.play();currentAction=a;currentState=key}
-let nezukoNavMeshVisible=false;const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyM'&&!e.repeat){nezukoNavMeshVisible=!nezukoNavMeshVisible;if(nezukoJoinedFloorMask)nezukoJoinedFloorMask.material.opacity=nezukoNavMeshVisible?.24:0;}if(e.code==='KeyG'&&!e.repeat){showSteeringVector=!showSteeringVector;for(const arrow of steeringGizmos.values())arrow.visible=showSteeringVector;for(const trail of steeringTrails.values())trail.visible=showSteeringVector;for(const line of particleRouteGizmos.values())line.visible=showSteeringVector;for(const marker of particleNextGizmos.values())marker.visible=showSteeringVector;}if(e.code==='KeyV'&&!e.repeat){nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const helper of nezukoCameraFrustumHelpers)helper.visible=nezukoCameraFrustumsVisible}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
+let nezukoNavMeshVisible=false;const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='KeyM'&&!e.repeat){nezukoNavMeshVisible=!nezukoNavMeshVisible;if(nezukoJoinedFloorMask)nezukoJoinedFloorMask.material.opacity=nezukoNavMeshVisible?.24:0;}if(e.code==='KeyG'&&!e.repeat){showCandidateGizmos=!showCandidateGizmos;for(const group of candidateGizmoObjects.values())group.visible=showCandidateGizmos;}if(e.code==='KeyV'&&!e.repeat){nezukoCameraFrustumsVisible=!nezukoCameraFrustumsVisible;for(const helper of nezukoCameraFrustumHelpers)helper.visible=nezukoCameraFrustumsVisible}if(e.code==='Space'){e.preventDefault();dodge()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let yaw=0,pitch=0;const mouseSensitivity=.0022;renderer.domElement.addEventListener('click',()=>{if(document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});addEventListener('mousemove',e=>{if(document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch))});document.addEventListener('pointerlockchange',()=>{document.getElementById('message').textContent=document.pointerLockElement===renderer.domElement?'':'CLICK TO LOCK MOUSE'});
 function face(obj,target){const yaw=Math.atan2(target.x-obj.position.x,target.z-obj.position.z);obj.rotation.y=yaw;}
 function burst(pos,color=0xff4c9a,count=60){const geo=new THREE.BufferGeometry(),arr=new Float32Array(count*3),vel=[];for(let i=0;i<count;i++){arr[i*3]=pos.x;arr[i*3+1]=pos.y;arr[i*3+2]=pos.z;vel.push(new THREE.Vector3((Math.random()-.5)*5,Math.random()*5,(Math.random()-.5)*5))}geo.setAttribute('position',new THREE.BufferAttribute(arr,3));const mat=new THREE.PointsMaterial({color,size:.13,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false});const pts=new THREE.Points(geo,mat);scene.add(pts);let t=0;effects.push(dt=>{t+=dt;const a=geo.attributes.position;for(let i=0;i<count;i++){a.array[i*3]+=vel[i].x*dt;a.array[i*3+1]+=vel[i].y*dt-2*dt*t;a.array[i*3+2]+=vel[i].z*dt}a.needsUpdate=true;mat.opacity=Math.max(0,1-t/1.1);if(t>1.1){scene.remove(pts);geo.dispose();mat.dispose();return true}})}
 const effects=[];let fireTrailClock=0,contactDamageClock=0,clawRakeClock=0;function leaveFire(pos){const flame=new THREE.Mesh(new THREE.ConeGeometry(.22,.65,7),new THREE.MeshBasicMaterial({color:Math.random()<.5?0xff4b16:0xffb52e,transparent:true,opacity:.9}));flame.position.set(pos.x,.32,pos.z);flame.rotation.z=(Math.random()-.5)*.5;scene.add(flame);let t=0;effects.push(dt=>{t+=dt;flame.position.y=.32+t*.45;flame.scale.multiplyScalar(1-dt*.7);flame.material.opacity=Math.max(0,.9-t/1.1);if(t>1.1){scene.remove(flame);flame.geometry.dispose();flame.material.dispose();return true}})}
