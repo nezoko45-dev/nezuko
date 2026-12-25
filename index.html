@@ -472,7 +472,7 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
 function nezukoTargetVectorAt(x,z,target,guide=null){
  const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1,steering={x:dx/len,z:dz/len},repulsion={x:0,z:0},tangent={x:0,z:0},direction=guide||steering,range=5.4;
  for(const group of loadedChunks.values())if(Math.abs(group.userData.chunkX-Math.floor(x/64))<=1&&Math.abs(group.userData.chunkZ-Math.floor(z/64))<=1)for(const object of group.children||[]){
-  const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;const minX=b.min.x-.48,maxX=b.max.x+.48,minZ=b.min.z-.48,maxZ=b.max.z+.48,qx=THREE.MathUtils.clamp(x,minX,maxX),qz=THREE.MathUtils.clamp(z,minZ,maxZ);let nx=x-qx,nz=z-qz,d=Math.hypot(nx,nz);
+  const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;const minX=b.min.x-.12,maxX=b.max.x+.12,minZ=b.min.z-.12,maxZ=b.max.z+.12,qx=THREE.MathUtils.clamp(x,minX,maxX),qz=THREE.MathUtils.clamp(z,minZ,maxZ);let nx=x-qx,nz=z-qz,d=Math.hypot(nx,nz);
   if(d>.001){nx/=d;nz/=d}else{const sides=[{d:x-minX,x:-1,z:0},{d:maxX-x,x:1,z:0},{d:z-minZ,x:0,z:-1},{d:maxZ-z,x:0,z:1}].sort((u,v)=>u.d-v.d);nx=sides[0].x;nz=sides[0].z;d=0}
   if(d>=range)continue;const influence=(range-d)/range,normal=1.25*influence*influence;repulsion.x+=nx*normal;repulsion.z+=nz*normal;let tx=-nz,tz=nx;if(tx*direction.x+tz*direction.z<0){tx=-tx;tz=-tz}const side=.72*influence*influence;tangent.x+=tx*side;tangent.z+=tz*side;
  }
