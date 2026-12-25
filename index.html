@@ -661,7 +661,23 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  if(!moved||actual<.003){v.x=0;v.z=0;ud._obstacleTangentLock=null;ud._sphereEdgeLock=null;let best=null,scoreBest=-Infinity,step=Math.max(.12,Math.min(speed*fd,.32));for(let i=0;i<48;i++){const a=i*Math.PI*2/48,vx2=Math.cos(a),vz2=Math.sin(a),temp={position:{x:p.x,z:p.z},userData:{}};if(!nezukoCollisionMove(temp,vx2*step,vz2*step,.55))continue;const tx2=temp.position.x-p.x,tz2=temp.position.z-p.z,ll=Math.hypot(tx2,tz2);if(ll<.02)continue;const score=(tx2*dx+tz2*dz)/(ll*dist)+Math.min(ll,step)*.2;if(score>scoreBest){scoreBest=score;best={x:temp.position.x,z:temp.position.z}}}if(best){p.x=best.x;p.z=best.z;moved=true;ax=p.x-bx;az=p.z-bz;actual=Math.hypot(ax,az)}}
  if(!moved||actual<.002){ud.navigationMode='STUCK_RECOVERY';return false}npcHardSnapPositionToTrail(obj,.55);obj.rotation.y=Math.atan2(ax,az);ud.steeringVector={x:ax/(actual||1),z:az/(actual||1)};ud.navigationMode=d.branch?'TARGET_RAY_BRANCH':'VELOCITY_STEERING';ud.collisionResolved=actual+1e-4<travel;ud.positionCandidateMemory=null;ud.selectedCandidate=null;return true;
 }
-function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
+function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}
+function moveSurvivorDirectly(actor,tx,tz,speed,dt){
+ const p=actor.position,dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz),fd=Math.min(Math.max(dt,0),.05);
+ if(dist<.08||fd<=0)return false;
+ const travel=Math.min(speed*fd,dist-.04),mx=dx/dist*travel,mz=dz/dist*travel;
+ let moved=false;
+ if(segmentClear(p.x,p.z,p.x+mx,p.z+mz)){p.x+=mx;p.z+=mz;moved=true}
+ else{
+  if(segmentClear(p.x,p.z,p.x+mx,p.z)){p.x+=mx;moved=true}
+  if(segmentClear(p.x,p.z,p.x,p.z+mz)){p.z+=mz;moved=true}
+ }
+ const ax=p.x-(p.x-mx),az=p.z-(p.z-mz),actual=Math.hypot(ax,az);
+ if(!moved)return false;
+ actor.rotation.y=Math.atan2(dx,dz);
+ return true;
+}
+function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
   const ud=actor.userData||(actor.userData={});
   ud.candidateRay=null;
@@ -811,7 +827,7 @@ let last=performance.now();function loop(now){requestAnimationFrame(loop);const 
   const dx=boss.position.x-ally.position.x,dz=boss.position.z-ally.position.z,d=Math.hypot(dx,dz);
   if(d>3.5){
    ally.userData.roamPoint=null;
-   ally.userData.moving=moveActorByCamera(ally,boss.position.x,boss.position.z,2.5,dt,boss);
+   ally.userData.moving=moveSurvivorDirectly(ally,boss.position.x,boss.position.z,2.5,dt);
   }else{
    ally.rotation.y=Math.atan2(dx,dz);
    if(ally.userData.attackCooldown<=0){
@@ -828,7 +844,7 @@ let last=performance.now();function loop(now){requestAnimationFrame(loop);const 
   }
   const roam=ally.userData.roamPoint;
   if(Math.hypot(roam.x-ally.position.x,roam.z-ally.position.z)>1)
-   ally.userData.moving=moveActorByCamera(ally,roam.x,roam.z,1.4,dt,roam);
+   ally.userData.moving=moveSurvivorDirectly(ally,roam.x,roam.z,1.4,dt);
  }
 }nezukoSnapActorToFloor(boss);for(const ally of survivors)nezukoSnapActorToFloor(ally);if(boss)for(const f of fireOrbit){f.angle+=dt*f.speed;f.mesh.position.set(Math.cos(f.angle)*f.radius,f.height+Math.sin(f.angle*2)*.25,Math.sin(f.angle)*f.radius);}if(attackTimer>0){attackTimer-=dt;if(attackTimer<=0&&currentState==='attack'){currentAction=null;currentState='idle';document.getElementById('message').textContent='FIGHT!'}}if(playerRespawnAt&&now/1000>=playerRespawnAt){playerRespawnAt=0;document.getElementById('message').textContent='FIGHT!'}invuln=Math.max(0,invuln-dt);const moveX=Number(!!(keys.d||keys.arrowright))-Number(!!(keys.a||keys.arrowleft)),moveZ=Number(!!(keys.s||keys.arrowdown))-Number(!!(keys.w||keys.arrowup));const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw),rightX=Math.cos(yaw),rightZ=-Math.sin(yaw);const playerMoveX=forwardX*(-moveZ)+rightX*moveX,playerMoveZ=forwardZ*(-moveZ)+rightZ*moveX;if(Math.abs(playerMoveX)+Math.abs(playerMoveZ)>.001){player.rotation.y=Math.atan2(playerMoveX,playerMoveZ)}const playerSpeed=(keys.shift?8:5);player.position.x+=playerMoveX*dt*playerSpeed;player.position.z+=playerMoveZ*dt*playerSpeed;animateHumanoid(playerRig,Math.abs(moveX)+Math.abs(moveZ)>0,playerRig.attack||0,dt,now/1000);playerRig.attack=Math.max(0,(playerRig.attack||0)-dt*3);for(const ally of survivors){animateHumanoid(ally.userData.rig,!!ally.userData.moving,ally.userData.attackAnim||0,dt,now/1000);ally.userData.moving=false;}updateChunks(player.position);
  if(boss&&alive&&!gameOver){clawRakeClock+=dt;if(clawRakeClock>=14){clawRakeClock=0;clawRake(player);}}if(boss){const targets=[player,...survivors];for(const candidate of targets){const ux=candidate.userData||(candidate.userData={}),px=ux._targetPrevX,pz=ux._targetPrevZ;ux._targetMoving=Number.isFinite(px)&&Math.hypot(candidate.position.x-px,candidate.position.z-pz)>.025;ux._targetPrevX=candidate.position.x;ux._targetPrevZ=candidate.position.z;}if(!bossTarget||now/1000>=bossTargetLockUntil){const movingTargets=targets.filter(candidate=>candidate.userData?._targetMoving);const pool=movingTargets.length?movingTargets:targets;bossTarget=pool[Math.floor(Math.random()*pool.length)];bossRetargetAt=now/1000;bossTargetLockUntil=now/1000+11;}const targetPos=bossTarget.position,dx=targetPos.x-boss.position.x,dz=targetPos.z-boss.position.z,dist=Math.hypot(dx,dz);if(attackAt===0){attackAt=now/1000+0.8;}contactDamageClock+=dt;const contactDistance=boss.position.distanceTo(player.position);if(contactDistance<12&&contactDamageClock>=3){contactDamageClock=0;damagePlayer(45);burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0xff438d,45);document.getElementById('message').textContent='NEZUKO HIT YOU! -45 HP';setTimeout(()=>{if(!gameOver)document.getElementById('message').textContent='FIGHT!'},700)}fireTrailClock+=dt;if(fireTrailClock>.12){fireTrailClock=0;leaveFire(boss.position)}// Nezuko scans 68 perimeter candidates per nearby obstacle and steers toward the clearest reachable candidate.
