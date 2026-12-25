@@ -482,7 +482,7 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);
  if(fd<=0||speed<=0||dist<.9)return false;
  const target={x:tx,z:tz},base=nezukoTargetVectorAt(p.x,p.z,target,null),step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400&&old.tx===Math.round(tx*2)&&old.tz===Math.round(tz*2),mx=same?old.x:base.steering.x,mz=same?old.z:base.steering.z;
+ const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400,mx=same?old.x:base.steering.x,mz=same?old.z:base.steering.z;
  let selected=null;
  for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=base.steering.x*c-base.steering.z*sn,vz=base.steering.x*sn+base.steering.z*c;
   if(!segmentClear(p.x,p.z,p.x+vx*step,p.z+vz*step))continue;
