@@ -259,14 +259,23 @@ function segmentClear(x1,z1,x2,z2){
    enter=Math.max(enter,a);leave=Math.min(leave,c);
    if(leave<enter){hit=false;break}
   }
-  if(hit&&leave>=0&&enter<=1){
-   // If already overlapping due to a spawn/rounding edge, permit only a step that exits it.
-   if(startsInside){
-    const endOutside=x2<minX||x2>maxX||z2<minZ||z2>maxZ;
-    if(endOutside)continue;
+  if(startsInside){
+   const penetration=(x,z)=>Math.min(x-minX,maxX-x,z-minZ,maxZ-z);
+   let previous=penetration(x1,z1),exited=false;
+   const samples=Math.max(2,Math.ceil(Math.hypot(dx,dz)/.08));
+   for(let i=1;i<=samples;i++){
+    const t=i/samples,px=x1+dx*t,pz=z1+dz*t,inside=px>minX&&px<maxX&&pz>minZ&&pz<maxZ;
+    if(!inside){exited=true;continue}
+    if(exited)continue;
+    const depth=penetration(px,pz);
+    // Stay collision-safe while allowing an already-overlapping NPC to
+    // walk steadily out of the expanded object AABB.
+    if(depth>=previous-1e-4)return false;
+    previous=depth;
    }
-   return false;
+   continue;
   }
+  if(hit&&leave>=0&&enter<=1)return false;
  }
  return true;
 }
