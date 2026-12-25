@@ -560,9 +560,8 @@ function nezukoSphereEdgeDirection(actor,gx,gz){
  if(fd<=0||speed<=0||dist<.9)return false;
  const direction=nezukoSphereEdgeDirection(obj,dx/dist,dz/dist),step=Math.min(speed*fd,Math.max(0,dist-.9));
  if(step<=.0001)return false;
- const slide=nezukoMoveWithSurfaceSlide(obj,direction.x*step,direction.z*step);
- if(!slide.moved){ud.navigationMode='SPHERE_BOUNDARY_BLOCKED';return false}
- const length=Math.hypot(slide.dx,slide.dz)||1,vx=slide.dx/length,vz=slide.dz/length;
+ obj.position.x+=direction.x*step;obj.position.z+=direction.z*step;
+ const vx=direction.x,vz=direction.z;
  obj.rotation.y=Math.atan2(vx,vz);ud.steeringVector={x:vx,z:vz};ud._objectFieldHeading=obj.rotation.y;
  ud.positionCandidateMemory=null;ud.selectedCandidate=null;ud.candidateRay=null;ud.navigationMode='SPHERE_BOUNDARY_GUIDANCE';return true;
 }
