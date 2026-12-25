@@ -486,20 +486,23 @@ function nezukoTargetVectorAt(x,z,target){
 function followNezukoVectorField(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
- const targetYaw=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist));
- const pick=side=>{let best=null,bestScore=-Infinity;for(let degrees=0;degrees<=165;degrees+=15){
-  const signed=degrees===0?0:degrees*side,yaw=targetYaw+signed*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
-  if(!segmentClear(p.x,p.z,ex,ez))continue;
-  const noise=nezukoPerlinNoise(ex*.16+performance.now()*.000025,ez*.16-performance.now()*.000025,731),alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.35+noise*1.05-Math.abs(signed)*.0008;
-  if(score>bestScore)bestScore=score,best={vx,vz,noise,degrees:signed};
- }return best};
- let side=ud._perlinSide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._perlinSide=side}
- if(!best){ud.navigationMode='PERLIN_NO_CLEAR_DIRECTION';return false}
+ const goal={x:tx,z:tz},flow=nezukoTargetVectorAt(p.x,p.z,goal);
+ const heading=Number.isFinite(ud._objectFieldHeading)?ud._objectFieldHeading:(obj.rotation.y||Math.atan2(dx,dz));
+ const hx=Math.sin(heading),hz=Math.cos(heading),blend=.16;
+ let vx=flow.x*(1-blend)+hx*blend,vz=flow.z*(1-blend)+hz*blend,n=Math.hypot(vx,vz)||1;vx/=n;vz/=n;
  const step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- const mx=best.vx*step,mz=best.vz*step;if(!segmentClear(p.x,p.z,p.x+mx,p.z+mz)){ud.navigationMode='PERLIN_STEP_BLOCKED';return false}
- p.x+=mx;p.z+=mz;obj.rotation.y=Math.atan2(best.vx,best.vz);
- ud._opticalFlowHeading=obj.rotation.y;ud.steeringVector={x:best.vx,z:best.vz};ud.perlinNoiseValue=best.noise;ud.perlinTurn=best.degrees;ud.navigationMode='PERLIN_NOISE_STEERING';
- return true;
+ const candidates=[[vx,vz],[vx*.82-vz*.42,vz*.82+vx*.42],[vx*.82+vz*.42,vz*.82-vx*.42],[dx/dist,dz/dist]];
+ let chosen=null;
+ for(let i=0;i<candidates.length;i++){
+  let [cx,cz]=candidates[i],cl=Math.hypot(cx,cz)||1;cx/=cl;cz/=cl;
+  if(!segmentClear(p.x,p.z,p.x+cx*step,p.z+cz*step))continue;
+  const score=(cx*dx+cz*dz)/dist*1.8+(cx*hx+cz*hz)*.2-i*.015;
+  if(!chosen||score>chosen.score)chosen={x:cx,z:cz,score};
+ }
+ if(!chosen){ud.navigationMode='OBJECT_FIELD_BLOCKED';return false}
+ p.x+=chosen.x*step;p.z+=chosen.z*step;obj.rotation.y=Math.atan2(chosen.x,chosen.z);
+ ud._objectFieldHeading=obj.rotation.y;ud.steeringVector={x:chosen.x,z:chosen.z};
+ ud.navigationMode='OBJECT_FIELD_STEERING';return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
