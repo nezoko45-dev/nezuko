@@ -470,47 +470,47 @@ function followNezukoCandidateSteering(obj,tx,tz,speed,dt){
  return true;
 }
 function nezukoTargetVectorAt(x,z,target){
- const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1,fx=dx/len,fz=dz/len;
- let vx=fx*2.4,vz=fz*2.4;
- // Inspect only nearby streamed city objects and bend the local flow along one target-facing wall tangent.
+ const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1;
+ const steering={x:dx/len,z:dz/len},repulsion={x:0,z:0},tangent={x:0,z:0},range=5.4;
  for(const group of loadedChunks.values())if(Math.abs(group.userData.chunkX-Math.floor(x/64))<=1&&Math.abs(group.userData.chunkZ-Math.floor(z/64))<=1)for(const object of group.children||[]){
   const b=object.userData?.navBox;if(!b||b.max.y<=.1)continue;
-  const qx=THREE.MathUtils.clamp(x,b.min.x,b.max.x),qz=THREE.MathUtils.clamp(z,b.min.z,b.max.z),ox=x-qx,oz=z-qz,d=Math.hypot(ox,oz);
-  if(d>6)continue;
-  let nx,nz;if(d>.001){nx=ox/d;nz=oz/d}else{const sides=[{d:x-b.min.x,x:-1,z:0},{d:b.max.x-x,x:1,z:0},{d:z-b.min.z,x:0,z:-1},{d:b.max.z-z,x:0,z:1}].sort((a,b)=>a.d-b.d);nx=sides[0].x;nz=sides[0].z}
-  const w=THREE.MathUtils.clamp((6-d)/6,0,1),tx=-nz,tz=nx,side=(tx*fx+tz*fz)>=0?1:-1;
-  const strength=w*w*4.8;
-  vx+=nx*strength+tx*side*w*2.15;vz+=nz*strength+tz*side*w*2.15;
+  const minX=b.min.x-.48,maxX=b.max.x+.48,minZ=b.min.z-.48,maxZ=b.max.z+.48;
+  const qx=THREE.MathUtils.clamp(x,minX,maxX),qz=THREE.MathUtils.clamp(z,minZ,maxZ);
+  let nx=x-qx,nz=z-qz,d=Math.hypot(nx,nz);
+  if(d>.001){nx/=d;nz/=d}else{
+   const sides=[{d:x-minX,x:-1,z:0},{d:maxX-x,x:1,z:0},{d:z-minZ,x:0,z:-1},{d:maxZ-z,x:0,z:1}].sort((u,v)=>u.d-v.d);
+   nx=sides[0].x;nz=sides[0].z;d=0;
+  }
+  if(d>=range)continue;
+  const influence=(range-d)/range,normal=1.25*influence*influence;
+  repulsion.x+=nx*normal;repulsion.z+=nz*normal;
+  let tx=-nz,tz=nx;if(tx*steering.x+tz*steering.z<0){tx=-tx;tz=-tz}
+  const side=.72*influence*influence;
+  tangent.x+=tx*side;tangent.z+=tz*side;
  }
- const n=Math.hypot(vx,vz)||1;return {x:vx/n,z:vz/n};
+ const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};
+ cap(repulsion,1.35);cap(tangent,.9);
+ return {steering,repulsion,tangent};
 }
 function followNezukoVectorField(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05));
  const dx=tx-p.x,dz=tz-p.z,dist=Math.hypot(dx,dz);if(fd<=0||speed<=0||dist<.9)return false;
- const goal={x:tx,z:tz},flow=nezukoTargetVectorAt(p.x,p.z,goal);
+ const forces=nezukoTargetVectorAt(p.x,p.z,{x:tx,z:tz});
+ const desired={x:forces.steering.x+forces.repulsion.x*.9+forces.tangent.x*.75,z:forces.steering.z+forces.repulsion.z*.9+forces.tangent.z*.75};
+ const dl=Math.hypot(desired.x,desired.z)||1;desired.x/=dl;desired.z/=dl;
  const heading=Number.isFinite(ud._objectFieldHeading)?ud._objectFieldHeading:(obj.rotation.y||Math.atan2(dx,dz));
- const hx=Math.sin(heading),hz=Math.cos(heading),blend=.16;
- let vx=flow.x*(1-blend)+hx*blend,vz=flow.z*(1-blend)+hz*blend,n=Math.hypot(vx,vz)||1;vx/=n;vz/=n;
- const step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
- const candidates=[
-  [vx,vz],
-  [vx*.82-vz*.42,vz*.82+vx*.42],
-  [vx*.82+vz*.42,vz*.82-vx*.42],
-  [dx/dist*.72-dz/dist*.62,dz/dist*.72+dx/dist*.62],
-  [dx/dist*.72+dz/dist*.62,dz/dist*.72-dx/dist*.62],
-  [dx/dist,dz/dist]
- ];
- let chosen=null;
- for(let i=0;i<candidates.length;i++){
-  let [cx,cz]=candidates[i],cl=Math.hypot(cx,cz)||1;cx/=cl;cz/=cl;
+ const hx=Math.sin(heading),hz=Math.cos(heading),step=Math.min(speed*fd,Math.max(0,dist-.85));if(step<=.0001)return false;
+ let chosen=null;const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180];
+ for(let i=0;i<angles.length;i++){
+  const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),cx=desired.x*c-desired.z*sn,cz=desired.x*sn+desired.z*c;
   if(!segmentClear(p.x,p.z,p.x+cx*step,p.z+cz*step))continue;
-  const score=(cx*dx+cz*dz)/dist*1.8+(cx*hx+cz*hz)*.2-i*.015;
+  const score=(cx*forces.steering.x+cz*forces.steering.z)*1.05+(cx*forces.repulsion.x+cz*forces.repulsion.z)*.72+(cx*forces.tangent.x+cz*forces.tangent.z)*.62+(cx*hx+cz*hz)*.04-i*.00001;
   if(!chosen||score>chosen.score)chosen={x:cx,z:cz,score};
  }
- if(!chosen){ud.navigationMode='OBJECT_FIELD_BLOCKED';return false}
+ if(!chosen){ud.navigationMode='THREE_BEHAVIOR_BLOCKED';return false}
  p.x+=chosen.x*step;p.z+=chosen.z*step;obj.rotation.y=Math.atan2(chosen.x,chosen.z);
  ud._objectFieldHeading=obj.rotation.y;ud.steeringVector={x:chosen.x,z:chosen.z};
- ud.navigationMode='OBJECT_FIELD_STEERING';return true;
+ ud.navigationMode='REPULSION_STEERING_TANGENT';return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
