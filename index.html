@@ -513,7 +513,7 @@ function nezukoCandidateWaypoint(obj,target){
  ud.candidatePositions=points;ud.selectedCandidate=best||null;return best;
 }
 function nezukoMoveWithSurfaceSlide(obj,dx,dz){
- const p=obj.position,skin=.012;let x=p.x,z=p.z,rx=dx,rz=dz,moved=false;
+ const p=obj.position,skin=.012,startX=p.x,startZ=p.z;let x=p.x,z=p.z,rx=dx,rz=dz,moved=false;
  for(let pass=0;pass<5;pass++){
   const len=Math.hypot(rx,rz);if(len<.0001)break;
   let hit=1,hnx=0,hnz=0;
@@ -541,7 +541,7 @@ function nezukoMoveWithSurfaceSlide(obj,dx,dz){
   if(into<0){rx=leftX-into*hnx;rz=leftZ-into*hnz}else break;
  }
  if(moved){p.x=x;p.z=z}
- return {moved,dx:x-obj.position.x,dz:z-obj.position.z,x,z};
+ return {moved,dx:x-startX,dz:z-startZ,x,z};
 }
 function followNezukoVectorField(obj,tx,tz,speed,dt){
  const p=obj.position,ud=obj.userData||(obj.userData={}),fd=Math.max(0,Math.min(dt,.05)),target={x:tx,z:tz},dist=Math.hypot(tx-p.x,tz-p.z);
