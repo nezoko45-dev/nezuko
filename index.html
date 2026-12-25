@@ -178,7 +178,7 @@ function nezukoRebuildJoinedFloorMask(){
   nezukoJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));
   nezukoJoinedFloorMask.name='Nezuko_SingleContinuousGroundPlane_WithBuildingCutouts';
   Object.assign(nezukoJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});
-  nezukoJoinedFloorMask.frustumCulled=false;scene.add(nezukoJoinedFloorMask);
+  nezukoJoinedFloorMask.frustumCulled=false;
  }else{nezukoJoinedFloorMask.geometry.dispose();nezukoJoinedFloorMask.geometry=geo}
  nezukoJoinedFloorMask.rotation.x=-Math.PI/2;nezukoJoinedFloorMask.position.y=.04;
 }
