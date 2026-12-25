@@ -520,8 +520,17 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
  if(!m||reached||blocked){const next=nezukoCandidateWaypoint(obj,target);if(!next){ud.positionCandidateMemory=null;const headings=[0,18,-18,36,-36,58,-58,82,-82,110,-110,145,-145,180],base=Math.atan2(tz-p.z,tx-p.x);let best=null,bestScore=-Infinity;for(const degrees of headings){const a=base+degrees*Math.PI/180,vx=Math.sin(a),vz=Math.cos(a),nx=p.x+vx*Math.min(speed*fd,dist),nz=p.z+vz*Math.min(speed*fd,dist);if(!segmentClear(p.x,p.z,nx,nz))continue;const score=vx*(tx-p.x)/dist+vz*(tz-p.z)/dist;if(score>bestScore){bestScore=score;best={vx,vz,nx,nz}}}if(!best){ud.navigationMode='TARGET_FALLBACK_BLOCKED';return false}p.x=best.nx;p.z=best.nz;obj.rotation.y=Math.atan2(best.vx,best.vz);ud.steeringVector={x:best.vx,z:best.vz};ud._objectFieldHeading=obj.rotation.y;ud.navigationMode='TARGET_FALLBACK_NO_CANDIDATE';return true}m=ud.positionCandidateMemory={x:next.x,z:next.z,tx,tz,time:now}}
  ud.selectedCandidate={x:m.x,z:m.z};const dx=m.x-p.x,dz=m.z-p.z,len=Math.hypot(dx,dz);if(len<.001)return false;
  const step=Math.min(speed*fd,len),vx=dx/len,vz=dz/len,nx=p.x+vx*step,nz=p.z+vz*step;
- if(!segmentClear(p.x,p.z,nx,nz)){ud.navigationMode='OBJECT_CANDIDATE_LOCKED_BLOCKED';return false}
- p.x=nx;p.z=nz;obj.rotation.y=Math.atan2(vx,vz);ud.steeringVector={x:vx,z:vz};ud._objectFieldHeading=obj.rotation.y;ud.navigationMode='OBJECT_CANDIDATE_MEMORY';return true;
+ let moveX=nx-p.x,moveZ=nz-p.z;
+ if(!segmentClear(p.x,p.z,nx,nz)){
+  // Sweep X and Z independently; slide only along a collision-free axis.
+  const canX=Math.abs(moveX)>.00001&&segmentClear(p.x,p.z,nx,p.z);
+  const canZ=Math.abs(moveZ)>.00001&&segmentClear(p.x,p.z,p.x,nz);
+  if(!canX&&!canZ){ud.navigationMode='OBJECT_CANDIDATE_LOCKED_BLOCKED';return false}
+  if(canX&&(!canZ||Math.abs(moveX)>=Math.abs(moveZ)))moveZ=0;else moveX=0;
+ }
+ const actualLength=Math.hypot(moveX,moveZ);if(actualLength<.0001)return false;
+ p.x+=moveX;p.z+=moveZ;const actualVx=moveX/actualLength,actualVz=moveZ/actualLength;
+ obj.rotation.y=Math.atan2(actualVx,actualVz);ud.steeringVector={x:actualVx,z:actualVz};ud._objectFieldHeading=obj.rotation.y;ud.navigationMode=actualLength<step-.0001?'OBJECT_CANDIDATE_AXIS_SLIDE':'OBJECT_CANDIDATE_MEMORY';return true;
 }
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}function brakeNezukoVelocity(actor,dt){
   // Candidate-ray movement is position-based; clear stale guidance when Nezuko reaches attack range.
