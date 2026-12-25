@@ -141,7 +141,7 @@ const city=new THREE.Group();scene.add(city);
 const buildingMats=[0x8a8580,0xb0a49a,0x777f88,0x9a8c80].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.95}));
 let nezukoJoinedFloorMask=null;
 const nezukoFloorRaycaster=new THREE.Raycaster();
-function nezukoSnapActorToBlueMesh(actor){
+function nezukoSnapActorToFloor(actor){
  if(!actor||!nezukoJoinedFloorMask)return false;
  nezukoFloorRaycaster.set(new THREE.Vector3(actor.position.x,120,actor.position.z),new THREE.Vector3(0,-1,0));
  const hit=nezukoFloorRaycaster.intersectObject(nezukoJoinedFloorMask,false)[0];
@@ -376,11 +376,11 @@ function nezukoResolveMaskTarget(actor,targetX,targetZ){
  if(!best)return null;
  const resolved={x:best.x,z:best.z,onMask:false,sourceX:targetX,sourceZ:targetZ};actor.userData.maskTargetCache=resolved;return resolved;
 }
-let nezukoBlueMeshNav=null;
-function nezukoGetBlueMeshNav(){
+let nezukoFloorSurfaceIndex=null;
+function nezukoGetFloorSurfaceIndex(){
  const mesh=nezukoJoinedFloorMask;if(!mesh?.geometry?.attributes?.position)return null;
  mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index,stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
- if(nezukoBlueMeshNav?.mesh===mesh&&nezukoBlueMeshNav.stamp===stamp)return nezukoBlueMeshNav;
+ if(nezukoFloorSurfaceIndex?.mesh===mesh&&nezukoFloorSurfaceIndex.stamp===stamp)return nezukoFloorSurfaceIndex;
  const nodes=[],edgeMap=new Map(),cell=2,grid=new Map(),keyEdge=(a,b)=>{const p=[Math.round(a.x*1000),Math.round(a.z*1000)],q=[Math.round(b.x*1000),Math.round(b.z*1000)];return p[0]<q[0]||p[0]===q[0]&&p[1]<=q[1]?p.join(',')+'|'+q.join(','):q.join(',')+'|'+p.join(',')};
  const count=ix?ix.count:a.count;
  for(let i=0;i+2<count;i+=3){const tri=[];for(let k=0;k<3;k++){const vi=ix?ix.getX(i+k):i+k;tri.push(new THREE.Vector3().fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld))}
@@ -389,10 +389,10 @@ function nezukoGetBlueMeshNav(){
   for(const [u,v] of [[p,q],[q,r],[r,p]]){const key=keyEdge(u,v),old=edgeMap.get(key),mx=(u.x+v.x)/2,mz=(u.z+v.z)/2;if(old!==undefined){nodes[old].edges.push({id:n.id,x:mx,z:mz});n.edges.push({id:old,x:mx,z:mz})}else edgeMap.set(key,n.id)}
   for(let x=Math.floor(n.minX/cell);x<=Math.floor(n.maxX/cell);x++)for(let z=Math.floor(n.minZ/cell);z<=Math.floor(n.maxZ/cell);z++){const k=x+','+z;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(n.id)}
  }
- return nezukoBlueMeshNav={mesh,stamp,nodes,grid,cell};
+ return nezukoFloorSurfaceIndex={mesh,stamp,nodes,grid,cell};
 }
-function nezukoBlueTriangleAt(x,z,nav){for(const id of nav.grid.get(Math.floor(x/nav.cell)+','+Math.floor(z/nav.cell))||[]){const n=nav.nodes[id],[a,b,c]=n.tri,den=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(den)<1e-10)continue;const u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/den,v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/den,w=1-u-v;if(u>=-1e-5&&v>=-1e-5&&w>=-1e-5)return id}return -1}
-function nezukoBlueNearestTriangle(x,z,nav){let id=-1,best=Infinity;for(const n of nav.nodes){const d=(n.x-x)**2+(n.z-z)**2;if(d<best){best=d;id=n.id}}return id}
+function nezukoFloorTriangleAt(x,z,nav){for(const id of nav.grid.get(Math.floor(x/nav.cell)+','+Math.floor(z/nav.cell))||[]){const n=nav.nodes[id],[a,b,c]=n.tri,den=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(den)<1e-10)continue;const u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/den,v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/den,w=1-u-v;if(u>=-1e-5&&v>=-1e-5&&w>=-1e-5)return id}return -1}
+function nezukoNearestFloorTriangle(x,z,nav){let id=-1,best=Infinity;for(const n of nav.nodes){const d=(n.x-x)**2+(n.z-z)**2;if(d<best){best=d;id=n.id}}return id}
 const nezukoFixedRayAnchors=new WeakMap();
 function estimateNezukoOpticalFlow(actor){
  const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;
@@ -528,19 +528,6 @@ function npcUpdateFloorMaskSensor(root){
   cam.visible=false;root.add(cam);ud._npcFloorMaskCamera=cam;
  }
  const masks=npcFloorMaskObjectsNow();if(!masks.length)return;
- // Maintain a blue visual overlay for each active walkable-floor polygon.
- const live=new Set(masks);
- if(!window.__npcFloorMaskVisuals)window.__npcFloorMaskVisuals=new Map();
- for(const [source,overlay] of window.__npcFloorMaskVisuals){if(!live.has(source)){scene.remove(overlay);overlay.geometry.dispose();overlay.material.dispose();window.__npcFloorMaskVisuals.delete(source)}}
- for(const source of masks){
-  let overlay=window.__npcFloorMaskVisuals.get(source);
-  if(!overlay){
-   overlay=new THREE.Mesh(source.geometry.clone(),new THREE.MeshBasicMaterial({color:0x168cff,side:THREE.DoubleSide,transparent:true,opacity:.20,depthWrite:false}));
-   overlay.name='NPC continuous blue floor-mask visual';overlay.userData.noCollision=true;overlay.userData.navigationOnly=true;overlay.userData.sensorOnly=true;overlay.raycast=()=>{};
-   scene.add(overlay);window.__npcFloorMaskVisuals.set(source,overlay);
-  }
-  overlay.position.copy(source.position);overlay.quaternion.copy(source.quaternion);overlay.scale.copy(source.scale);overlay.updateMatrixWorld(true);
- }
  root.updateMatrixWorld(true);
  cam.getWorldPosition(npcFloorMaskOrigin);
  cam.getWorldDirection(npcFloorMaskDown);
@@ -600,18 +587,18 @@ function npcVisionObstacleHits(root,records,radius=.5){
  }
  return hits;
 }
-let navmeshAudioContext=null,navmeshLastAudibleEvent=0;
-function navmeshUnlockAudio(){
+let objectAudioContext=null,objectLastAudibleEvent=0;
+function unlockObjectAudio(){
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
- if(!navmeshAudioContext)navmeshAudioContext=new AC();
- if(navmeshAudioContext.state==="suspended")navmeshAudioContext.resume().catch(()=>{});
+ if(!objectAudioContext)objectAudioContext=new AC();
+ if(objectAudioContext.state==="suspended")objectAudioContext.resume().catch(()=>{});
 }
-document.addEventListener("pointerdown",navmeshUnlockAudio,{passive:true});
-document.addEventListener("keydown",navmeshUnlockAudio,{passive:true});
-function navmeshPlayObjectSound(root,hit,distance){
- const ctx=navmeshAudioContext;if(!ctx||ctx.state!=="running")return;
- const now=performance.now();if(now-navmeshLastAudibleEvent<190)return;
- navmeshLastAudibleEvent=now;
+document.addEventListener("pointerdown",unlockObjectAudio,{passive:true});
+document.addEventListener("keydown",unlockObjectAudio,{passive:true});
+function playDetectedObjectSound(root,hit,distance){
+ const ctx=objectAudioContext;if(!ctx||ctx.state!=="running")return;
+ const now=performance.now();if(now-objectLastAudibleEvent<190)return;
+ objectLastAudibleEvent=now;
  const p=root.position,cam=typeof camera!=="undefined"?camera:null;
  let pan=0;
  if(cam){
@@ -630,7 +617,7 @@ function navmeshPlayObjectSound(root,hit,distance){
  osc.connect(filter);harm.connect(filter);filter.connect(gain);gain.connect(stereo);stereo.connect(ctx.destination);
  osc.start(t);harm.start(t);osc.stop(t+.15);harm.stop(t+.15);
 }
-function navmeshObjectSoundDirection(root,hits,targetX,targetZ){
+function objectSoundDirection(root,hits,targetX,targetZ){
  const p=root.position,tx=targetX-p.x,tz=targetZ-p.z,tl=Math.hypot(tx,tz)||1;
  const now=performance.now()/1000,period=1.25,pulseWidth=.24;
  let sx=0,sz=0,total=0;
@@ -638,11 +625,11 @@ function navmeshObjectSoundDirection(root,hits,targetX,targetZ){
   const ox=hit.x-p.x,oz=hit.z-p.z,d2=ox*ox+oz*oz;
   if(d2<.16||d2>18*18)continue;
   const d=Math.sqrt(d2),alignment=(ox*tx+oz*tz)/(d*tl);
-  // Each obstacle's navmesh detection produces a recurring audible event at its own position.
+  // Each detected obstacle produces a recurring audible event at its own position.
   const seed=Math.abs(Math.sin(hit.x*12.9898+hit.z*78.233)*43758.5453);
   const phase=(seed-Math.floor(seed))*period;
   const pulse=(now+phase)%period;
-  if(pulse<=pulseWidth)navmeshPlayObjectSound(root,hit,d);
+  if(pulse<=pulseWidth)playDetectedObjectSound(root,hit,d);
   if(alignment<-.28||pulse>pulseWidth)continue;
   const envelope=1-pulse/pulseWidth;
   const weight=(.3+Math.max(0,alignment))*envelope/(1+d2*.12);
@@ -688,7 +675,7 @@ function nezukoBranchRaySteer(actor,targetX,targetZ,radius){
 
  if(npcVisionInspectionHold(root,best.key))return {x:0,z:0,branch:true,obstacleContact:true,inspecting:true,waypointDistance:dist};
 
- const sound=navmeshObjectSoundDirection(root,hits,targetX,targetZ);
+ const sound=objectSoundDirection(root,hits,targetX,targetZ);
  let lock=ud._obstacleTangentLock;
  if(lock&&sound){
   const ls=(-best.nz)*sound.x+best.nx*sound.z,rs=best.nz*sound.x-best.nx*sound.z;
@@ -921,7 +908,7 @@ let last=performance.now();function loop(now){requestAnimationFrame(loop);const 
   if(Math.hypot(roam.x-ally.position.x,roam.z-ally.position.z)>1)
    ally.userData.moving=moveActorByCamera(ally,roam.x,roam.z,1.4,dt,roam);
  }
-}nezukoSnapActorToBlueMesh(boss);for(const ally of survivors)nezukoSnapActorToBlueMesh(ally);if(boss)for(const f of fireOrbit){f.angle+=dt*f.speed;f.mesh.position.set(Math.cos(f.angle)*f.radius,f.height+Math.sin(f.angle*2)*.25,Math.sin(f.angle)*f.radius);}if(attackTimer>0){attackTimer-=dt;if(attackTimer<=0&&currentState==='attack'){currentAction=null;currentState='idle';document.getElementById('message').textContent='FIGHT!'}}if(playerRespawnAt&&now/1000>=playerRespawnAt){playerRespawnAt=0;document.getElementById('message').textContent='FIGHT!'}invuln=Math.max(0,invuln-dt);const moveX=Number(!!(keys.d||keys.arrowright))-Number(!!(keys.a||keys.arrowleft)),moveZ=Number(!!(keys.s||keys.arrowdown))-Number(!!(keys.w||keys.arrowup));const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw),rightX=Math.cos(yaw),rightZ=-Math.sin(yaw);const playerMoveX=forwardX*(-moveZ)+rightX*moveX,playerMoveZ=forwardZ*(-moveZ)+rightZ*moveX;if(Math.abs(playerMoveX)+Math.abs(playerMoveZ)>.001){player.rotation.y=Math.atan2(playerMoveX,playerMoveZ)}const playerSpeed=(keys.shift?8:5);player.position.x+=playerMoveX*dt*playerSpeed;player.position.z+=playerMoveZ*dt*playerSpeed;animateHumanoid(playerRig,Math.abs(moveX)+Math.abs(moveZ)>0,playerRig.attack||0,dt,now/1000);playerRig.attack=Math.max(0,(playerRig.attack||0)-dt*3);for(const ally of survivors){animateHumanoid(ally.userData.rig,!!ally.userData.moving,ally.userData.attackAnim||0,dt,now/1000);ally.userData.moving=false;}updateChunks(player.position);
+}nezukoSnapActorToFloor(boss);for(const ally of survivors)nezukoSnapActorToFloor(ally);if(boss)for(const f of fireOrbit){f.angle+=dt*f.speed;f.mesh.position.set(Math.cos(f.angle)*f.radius,f.height+Math.sin(f.angle*2)*.25,Math.sin(f.angle)*f.radius);}if(attackTimer>0){attackTimer-=dt;if(attackTimer<=0&&currentState==='attack'){currentAction=null;currentState='idle';document.getElementById('message').textContent='FIGHT!'}}if(playerRespawnAt&&now/1000>=playerRespawnAt){playerRespawnAt=0;document.getElementById('message').textContent='FIGHT!'}invuln=Math.max(0,invuln-dt);const moveX=Number(!!(keys.d||keys.arrowright))-Number(!!(keys.a||keys.arrowleft)),moveZ=Number(!!(keys.s||keys.arrowdown))-Number(!!(keys.w||keys.arrowup));const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw),rightX=Math.cos(yaw),rightZ=-Math.sin(yaw);const playerMoveX=forwardX*(-moveZ)+rightX*moveX,playerMoveZ=forwardZ*(-moveZ)+rightZ*moveX;if(Math.abs(playerMoveX)+Math.abs(playerMoveZ)>.001){player.rotation.y=Math.atan2(playerMoveX,playerMoveZ)}const playerSpeed=(keys.shift?8:5);player.position.x+=playerMoveX*dt*playerSpeed;player.position.z+=playerMoveZ*dt*playerSpeed;animateHumanoid(playerRig,Math.abs(moveX)+Math.abs(moveZ)>0,playerRig.attack||0,dt,now/1000);playerRig.attack=Math.max(0,(playerRig.attack||0)-dt*3);for(const ally of survivors){animateHumanoid(ally.userData.rig,!!ally.userData.moving,ally.userData.attackAnim||0,dt,now/1000);ally.userData.moving=false;}updateChunks(player.position);
  if(boss&&alive&&!gameOver){clawRakeClock+=dt;if(clawRakeClock>=14){clawRakeClock=0;clawRake(player);}}if(boss){const targets=[player,...survivors];for(const candidate of targets){const ux=candidate.userData||(candidate.userData={}),px=ux._targetPrevX,pz=ux._targetPrevZ;ux._targetMoving=Number.isFinite(px)&&Math.hypot(candidate.position.x-px,candidate.position.z-pz)>.025;ux._targetPrevX=candidate.position.x;ux._targetPrevZ=candidate.position.z;}if(!bossTarget||now/1000>=bossTargetLockUntil){const movingTargets=targets.filter(candidate=>candidate.userData?._targetMoving);const pool=movingTargets.length?movingTargets:targets;bossTarget=pool[Math.floor(Math.random()*pool.length)];bossRetargetAt=now/1000;bossTargetLockUntil=now/1000+11;}const targetPos=bossTarget.position,dx=targetPos.x-boss.position.x,dz=targetPos.z-boss.position.z,dist=Math.hypot(dx,dz);if(attackAt===0){attackAt=now/1000+0.8;}contactDamageClock+=dt;const contactDistance=boss.position.distanceTo(player.position);if(contactDistance<12&&contactDamageClock>=3){contactDamageClock=0;damagePlayer(45);burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0xff438d,45);document.getElementById('message').textContent='NEZUKO HIT YOU! -45 HP';setTimeout(()=>{if(!gameOver)document.getElementById('message').textContent='FIGHT!'},700)}fireTrailClock+=dt;if(fireTrailClock>.12){fireTrailClock=0;leaveFire(boss.position)}// Nezuko scans 68 perimeter candidates per nearby obstacle and steers toward the clearest reachable candidate.
 if(dist>3.1){boss.userData.mainChaser=true;const moving=moveActorByCamera(boss,targetPos.x,targetPos.z,5.2,dt,bossTarget);if(moving&&currentState!=='walk'&&clips.walk)play('walk');else if(!moving&&currentState==='walk'&&clips.idle)play('idle');attackTimer=0}
 else if(dist<=3.1){brakeNezukoVelocity(boss,dt);boss.rotation.y=Math.atan2(dx,dz);if(now/1000>=attackAt){attackAt=now/1000+BOSS_ATTACK_INTERVAL;fireball(bossTarget)}}
