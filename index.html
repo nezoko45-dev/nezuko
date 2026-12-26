@@ -742,6 +742,7 @@ vectorToggle.addEventListener('click',()=>{
  for(const marker of particleNextGizmos.values())marker.visible=showSteeringVector;
 });
 function updateSteeringGizmo(actor,key,color){
+ if(!showSteeringVector)return;
  let arrow=steeringGizmos.get(key),trail=steeringTrails.get(key);
  if(!arrow){arrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(),4,color,.7,.35);arrow.renderOrder=10;scene.add(arrow);steeringGizmos.set(key,arrow)}
  if(!trail){trail=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color,transparent:true,opacity:.8}));trail.renderOrder=9;scene.add(trail);steeringTrails.set(key,trail);actor.userData.steeringTrail=[]}
@@ -766,6 +767,7 @@ function updateSteeringGizmo(actor,key,color){
 
 
 function updateCandidateGizmo(actor,key='boss'){
+ if(!showCandidateGizmos)return;
  let group=candidateGizmoObjects.get(key);if(!group){group=new THREE.Group();scene.add(group);candidateGizmoObjects.set(key,group)}
  group.visible=showCandidateGizmos;if(!showCandidateGizmos)return;
  const points=actor?.userData?.candidatePositions||[];
@@ -823,7 +825,7 @@ function dodge(){if(invuln>0||gameOver)return;invuln=.7;player.position.x+=(Math
 addEventListener('click',e=>{if(e.target.tagName==='BUTTON'||!alive||gameOver||performance.now()/1000-playerAttackAt<.5)return;playerAttackAt=performance.now()/1000;const d=player.position.distanceTo(boss.position);if(d<4.5){playerRig.attack=1;bossHP=Math.max(0,bossHP-65);cycleAttack();slash(player.position.clone().add(new THREE.Vector3(0,1.5,0)),boss.position.clone().add(new THREE.Vector3(0,1.8,0)));burst(boss.position.clone().add(new THREE.Vector3(0,1.5,0)),0xff75b7,35);if(bossHP===0)killBoss()}});
 function killBoss(){alive=false;deadAt=performance.now()/1000;play('die');burst(boss.position.clone().add(new THREE.Vector3(0,1,0)),0xff4b98,100);document.getElementById('message').textContent='NEZUKO DEFEATED';}
 document.getElementById('restart').onclick=()=>location.reload();
-let last=performance.now();function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;if(mixer)mixer.update(dt);for(const ally of survivors){
+let last=performance.now();function loop(now){requestAnimationFrame(loop);if(now-last<1000/30)return;const dt=Math.min((now-last)/1000,.05);last=now;if(mixer)mixer.update(dt);for(const ally of survivors){
  ally.userData.attackAnim=Math.max(0,(ally.userData.attackAnim||0)-dt);
  ally.userData.attackCooldown-=dt;
  const bd=boss?ally.position.distanceTo(boss.position):999;
@@ -972,6 +974,7 @@ function perlinSteer(root,targetX,targetZ,radius,hits){
 function npcObjectVectorGizmoUpdate(root,diag){
  const sceneRef=typeof scene!=='undefined'?scene:null;if(!root||!sceneRef)return;
  const ud=root.userData||(root.userData={});let group=ud._npcObjectVectorGizmo;
+ if(!npcObjectVectorGizmosEnabled){if(group)group.visible=false;return}
  if(!group){group=new THREE.Group();group.name='Three Vector3 obstacle nodes';group.renderOrder=999;group.frustumCulled=false;group.userData.markers=[];sceneRef.add(group);ud._npcObjectVectorGizmo=group}
  const items=diag?.nodes||[],markers=group.userData.markers;
  while(markers.length<items.length){const marker=new THREE.Mesh(new THREE.SphereGeometry(.16,8,6),new THREE.MeshBasicMaterial({color:0xffb52e,depthTest:false,transparent:true,opacity:.98}));marker.renderOrder=999;marker.frustumCulled=false;group.add(marker);markers.push(marker)}
