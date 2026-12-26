@@ -668,8 +668,8 @@ function followNezukoVectorField(obj,tx,tz,speed,dt){
 function moveActorByCamera(actor,tx,tz,speed,dt,targetRef=null){return followNezukoVectorField(actor,tx,tz,speed,dt);}
 function moveSurvivorDirectly(actor,tx,tz,speed,dt){
  const p=actor.position,fd=Math.min(Math.max(dt,0),.05),candidate=npcLockedCandidateTarget(actor,tx,tz,.55,city.children.flatMap(g=>g.children.map(o=>o.userData?.navBox).filter(b=>b&&b.max.y>.05).map(b=>({minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z}))), 'box'),goal=candidate,dx=goal.x-p.x,dz=goal.z-p.z,dist=Math.hypot(dx,dz);
- if(dist<.08||fd<=0)return false;
- const travel=Math.min(speed*fd,dist-.04),mx=dx/dist*travel,mz=dz/dist*travel;
+ if(dist<(candidate.locked?.08:.08)||fd<=0)return false;
+ const travel=Math.min(speed*fd,dist),mx=dx/dist*travel,mz=dz/dist*travel;
  let moved=false;
  if(segmentClear(p.x,p.z,p.x+mx,p.z+mz)){p.x+=mx;p.z+=mz;moved=true}
  else{
@@ -1007,7 +1007,7 @@ function npcLockedCandidateTarget(root,targetX,targetZ,radius,source,shape='box'
   for(const node of o._npcVectorNodes||[])candidates.push({...node,obstacleIndex:oi});
  }
  const lock=ud._npcCandidateLock;
- if(lock&&Math.hypot(lock.x-p.x,lock.z-p.z)>.34&&clearSegment(p.x,p.z,lock.x,lock.z)){
+ if(lock&&Math.hypot(lock.x-p.x,lock.z-p.z)>.08&&clearSegment(p.x,p.z,lock.x,lock.z)){
   ud._npcCandidateDiagnostics={detected:nearby.length,candidateCount:candidates.length,nodeCount:candidates.length,locked:true,range:8,sensor:'1m-dome-live',sensorY:sensorOrigin.y,lastSensorPosition:{x:sensorOrigin.x,z:sensorOrigin.z},candidates:candidates.map(c=>({x:c.x,z:c.z,clear:clearPoint(c.x,c.z),selected:Math.hypot(c.x-lock.x,c.z-lock.z)<.001,obstacleIndex:c.obstacleIndex,nodeIndex:c.index})),selected:{x:lock.x,z:lock.z,obstacleIndex:lock.obstacleIndex,nodeIndex:lock.nodeIndex}};
   npcCandidateGizmoRoots.add(root);npcCandidateGizmoUpdate(root,ud._npcCandidateDiagnostics);return {x:lock.x,z:lock.z,locked:true};
  }
@@ -1015,7 +1015,7 @@ function npcLockedCandidateTarget(root,targetX,targetZ,radius,source,shape='box'
  ud._npcCandidateDiagnostics={detected:nearby.length,candidateCount:candidates.length,nodeCount:candidates.length,locked:false,range:8,sensor:'1m-dome-live',sensorY:sensorOrigin.y,lastSensorPosition:{x:sensorOrigin.x,z:sensorOrigin.z},candidates:[],selected:null};
  if(!nearby.length){npcCandidateGizmoUpdate(root,ud._npcCandidateDiagnostics);return {x:targetX,z:targetZ,locked:false};}
  let best=null,bestScore=Infinity;
- for(const c of candidates){c.clear=clearPoint(c.x,c.z)&&clearSegment(p.x,p.z,c.x,c.z);if(!c.clear)continue;const score=Math.hypot(targetX-c.x,targetZ-c.z)+Math.hypot(c.x-p.x,c.z-p.z)*.0005;if(score<bestScore){bestScore=score;best=c;}}
+ for(const c of candidates){c.clear=clearPoint(c.x,c.z)&&Math.hypot(c.x-p.x,c.z-p.z)>.18&&clearSegment(p.x,p.z,c.x,c.z);if(!c.clear)continue;const score=Math.hypot(targetX-c.x,targetZ-c.z)+Math.hypot(c.x-p.x,c.z-p.z)*.0005;if(score<bestScore){bestScore=score;best=c;}}
  ud._npcCandidateDiagnostics.candidates=candidates.map(c=>({x:c.x,z:c.z,clear:!!c.clear,selected:!!best&&c===best,obstacleIndex:c.obstacleIndex,nodeIndex:c.index}));
  if(!best){npcCandidateGizmoUpdate(root,ud._npcCandidateDiagnostics);return {x:targetX,z:targetZ,locked:false};}
  ud._npcCandidateLock={x:best.x,z:best.z,createdAt:performance.now(),targetX,targetZ,obstacleIndex:best.obstacleIndex,nodeIndex:best.index};
