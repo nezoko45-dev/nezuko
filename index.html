@@ -65,6 +65,7 @@ function rayAvoidGizmo(actor,states){
  group.visible=rayAvoidGizmos;
 }
 function rayAvoidHeading(actor,target){
+ scene.updateMatrixWorld(true);
  const p=actor.position,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<.001)return {x:0,z:0};
  const directYaw=Math.atan2(dx,dz),ud=actor.userData||(actor.userData={});
