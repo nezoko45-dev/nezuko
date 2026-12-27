@@ -28,7 +28,7 @@ function blocked(x,z,r){for(const o of obstacles){const qx=THREE.MathUtils.clamp
 function move(pos,dx,dz,r){let x=pos.x+dx,z=pos.z+dz;if(!blocked(x,z,r))return new THREE.Vector3(x,0,z);if(!blocked(x,pos.z,r))pos.x=x;if(!blocked(pos.x,z,r))pos.z=z;return pos}
 function makeHuman(color){const root=new THREE.Group(),torso=new THREE.Mesh(new THREE.CapsuleGeometry(.28,.55,4,8),color);torso.position.y=1.18;root.add(torso);const head=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),mats.skin);head.position.y=1.78;root.add(head);const armMat=color;const arms=[],legs=[];for(const side of [-1,1]){const a=new THREE.Mesh(new THREE.CapsuleGeometry(.09,.48,3,7),armMat);a.position.set(side*.38,1.22,0);root.add(a);arms.push(a);const l=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.55,3,7),mats.dark);l.position.set(side*.14,.48,0);root.add(l);legs.push(l)}root.userData={arms,legs,phase:Math.random()*6};return root}
 const player=makeHuman(new THREE.MeshStandardMaterial({color:0x38d9f2}));scene.add(player);player.position.set(0,0,8);
-const bossRoot=new THREE.Group();scene.add(bossRoot);const aiLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xff4b98,depthTest:false}));aiLine.visible=false;aiLine.renderOrder=20;scene.add(aiLine);let aiGizmos=false;function toggleAIGizmos(){aiGizmos=!aiGizmos;setFOVDebug(aiGizmos);aiLine.visible=false;$('toggle').textContent='FOV CONES: '+(aiGizmos?'ON':'OFF')}$('toggle').addEventListener('click',toggleAIGizmos);let bossMixer=null,bossActions={},bossAction=null,bossModel=null;let bossHP=15000,playerHP=100,alive=true,deadAt=0,attackTimer=0,bossAttack=0,playerAttackAt=0,invuln=0,dodge=0,started=false,gameOver=false;
+const bossRoot=new THREE.Group();scene.add(bossRoot);const aiLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xff4b98,depthTest:false}));aiLine.visible=false;aiLine.renderOrder=20;scene.add(aiLine);let aiGizmos=false;function toggleAIGizmos(){aiGizmos=!aiGizmos;setFOVDebug(aiGizmos);aiLine.visible=false;$('toggle').textContent='FOV BALLS: '+(aiGizmos?'ON':'OFF')}$('toggle').addEventListener('click',toggleAIGizmos);let bossMixer=null,bossActions={},bossAction=null,bossModel=null;let bossHP=15000,playerHP=100,alive=true,deadAt=0,attackTimer=0,bossAttack=0,playerAttackAt=0,invuln=0,dodge=0,started=false,gameOver=false;
 const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb',g=>{bossModel=g.scene;bossModel.scale.setScalar(1.15);bossModel.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});bossRoot.add(bossModel);bossMixer=new THREE.AnimationMixer(bossModel);for(const clip of g.animations)bossActions[clip.name]=bossMixer.clipAction(clip);playBoss('idle')},undefined,()=>{$('message').textContent='BOSS MODEL FAILED TO LOAD'});
 function playBoss(type){if(!bossMixer)return;const names=Object.keys(bossActions);let name=names.find(n=>type==='attack'?/attack|slash|claw|hit/i.test(n):type==='die'?/die|death/i.test(n):/walk|run|move|idle/i.test(n))||names[0];if(!name)return;const a=bossActions[name];if(a===bossAction)return;a.reset().fadeIn(.18).play();bossAction?.fadeOut(.18);bossAction=a}
 const allies=[];function spawnAllies(){for(let i=0;i<4;i++){const g=makeHuman(mats.ally[i]);scene.add(g);g.position.set((i-1.5)*3,0,15+Math.random()*5);allies.push({group:g,hp:100,alive:true,respawn:0,goal:null,think:0,id:i})}}
@@ -48,16 +48,15 @@ function makeFOVSensor(actor,range=6,halfAngle=Math.PI/7.2){
  const ud=actor.userData||(actor.userData={});
  if(ud._fovSensor)return ud._fovSensor;
  const group=new THREE.Group();group.name='FOV obstacle sensor (non-collidable)';group.position.set(0,0,0);
- const mesh=new THREE.Mesh(new THREE.ConeGeometry(range*Math.tan(halfAngle),range,28,1,true),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false,wireframe:false}));
- mesh.rotation.x=Math.PI/2;mesh.position.set(0,1.05,range/2);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=!!window.__fovShow;actor.add(group);
+ const mesh=new THREE.Mesh(new THREE.SphereGeometry(range,24,16),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.10,side:THREE.DoubleSide,depthWrite:false,wireframe:true}));
+ mesh.position.set(0,1.05,0);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=!!window.__fovShow;actor.add(group);
  const events=new THREE.EventDispatcher(),active=new Map(),eventObjects=new Map();
  events.addEventListener('objectdetected',e=>eventObjects.set(e.obstacle.key??e.obstacle,e.obstacle));
  events.addEventListener('objectleft',e=>eventObjects.delete(e.obstacle.key??e.obstacle));
  const sensor={group,events,active,range,halfAngle,update(records){
-  const yaw=actor.rotation?.y||0,fx=Math.sin(yaw),fz=Math.cos(yaw),seen=new Map();
+  const seen=new Map();
   for(const o of records||[]){if(!o)continue;const dx=o.x-actor.position.x,dz=o.z-actor.position.z,d=Math.hypot(dx,dz),rr=Math.max(0,o.r||0);
    if(d>range+rr||d<.001)continue;
-   const dot=(dx*fx+dz*fz)/d;if(dot<Math.cos(halfAngle))continue;
    seen.set(o.key??o,o);
   }
   for(const [key,o] of seen)if(!active.has(key)){active.set(key,o);events.dispatchEvent({type:'objectdetected',obstacle:o})}
