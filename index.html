@@ -48,10 +48,7 @@ const rayAvoidAngles=[-Math.PI/3,-Math.PI/6,0,Math.PI/6,Math.PI/3],rayAvoidRange
 const rayAvoidColorHit=0xff4545,rayAvoidColorClear=0x36a9ff;
 let rayAvoidGizmos=false;
 rayAvoidDispatcher.addEventListener('objectdetected',e=>{
- const ud=e.actor.userData||(e.actor.userData={});
- if(!ud.rayAvoidLock||ud.rayAvoidLock.index===e.index){
-  if(!ud.rayAvoidLock){const left=e.actor.userData.rayAvoidHits?.[1]?.object,right=e.actor.userData.rayAvoidHits?.[3]?.object;ud.rayAvoidLock={index:e.index,side:e.index<2?-1:e.index>2?1:(left&&!right?1:right&&!left?-1:(e.actor.id%2?1:-1))}}
- }
+ const ud=e.actor.userData||(e.actor.userData={});ud.rayAvoidLastDetection={index:e.index,object:e.object};
 });
 rayAvoidDispatcher.addEventListener('objectcleared',e=>{
  const ud=e.actor.userData||(e.actor.userData={});
