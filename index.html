@@ -14,32 +14,6 @@ const $=id=>document.getElementById(id),scene=new THREE.Scene();scene.background
 const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,260);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;document.body.appendChild(renderer.domElement);
 
-const thermalVisionRaycaster=new THREE.Raycaster();
-const thermalVisionFrustum=new THREE.Frustum();
-const thermalVisionProjection=new THREE.Matrix4();
-const thermalVisionSensors=new WeakMap();
-function thermalVisionSensor(actor){
- if(!actor)return null;
- let sensor=thermalVisionSensors.get(actor);
- if(!sensor){
-  const camera=new THREE.PerspectiveCamera(118,1,.12,42);
-  camera.name='AI infrared perspective sensor';
-  const material=new THREE.ShaderMaterial({uniforms:{heat:{value:0.5}},vertexShader:'varying vec3 vNormal; void main(){vNormal=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'uniform float heat; varying vec3 vNormal; void main(){vec3 cold=vec3(0.035,0.12,0.95);vec3 warm=vec3(1.0,0.78,0.06);vec3 hot=vec3(1.0,0.025,0.015);vec3 c=heat<0.5?mix(cold,warm,heat*2.0):mix(warm,hot,(heat-0.5)*2.0);float shade=0.82+0.18*abs(normalize(vNormal).y);gl_FragColor=vec4(c*shade,1.0);}'});
-  sensor={camera,material};thermalVisionSensors.set(actor,sensor);
-  actor.userData||(actor.userData={});actor.userData.thermalVisionCamera=camera;actor.userData.thermalVisionShader=material;
- }
- const p=actor.position;sensor.camera.position.set(p.x,p.y+1.35,p.z);sensor.camera.rotation.order='YXZ';sensor.camera.rotation.set(0,actor.rotation?.y||0,0);sensor.camera.updateMatrixWorld(true);sensor.camera.updateProjectionMatrix();return sensor;
-}
-function thermalCanSee(actor,targetPosition,targetObject=null,heat='object'){
- if(!actor?.position||!targetPosition)return false;
- const sensor=thermalVisionSensor(actor),camera=sensor.camera;
- const point=targetPosition.isVector3?targetPosition.clone():new THREE.Vector3(targetPosition.x,targetPosition.y??1.1,targetPosition.z);point.y=Math.max(1.1,point.y);
- thermalVisionProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);thermalVisionFrustum.setFromProjectionMatrix(thermalVisionProjection);
- if(!thermalVisionFrustum.containsPoint(point))return false;
- const origin=camera.position,delta=point.clone().sub(origin),distance=delta.length();
- if(distance>.12){thermalVisionRaycaster.set(origin,delta.normalize());thermalVisionRaycaster.far=Math.max(.12,distance-.28);const hits=thermalVisionRaycaster.intersectObjects(scene.children,true);const blocked=hits.some(hit=>{let node=hit.object;while(node){if(node===actor)return false;if(targetObject&&node===targetObject)return false;node=node.parent}return true});if(blocked)return false}
- sensor.material.uniforms.heat.value=heat==='target'?1:heat==='object'?.48:.12;actor.userData.thermalHeatClass=heat==='target'?'red':heat==='object'?'yellow':'blue';return true;
-}
 scene.add(new THREE.HemisphereLight(0xe4f3ff,0x39433d,2));const sun=new THREE.DirectionalLight(0xfff0d5,2.6);sun.position.set(25,55,18);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
 const mats={road:new THREE.MeshStandardMaterial({color:0x34363d,roughness:1}),side:new THREE.MeshStandardMaterial({color:0x77766e,roughness:1}),building:[0x8a8580,0xb0a49a,0x777f88,0x9a8c80,0x7e716e].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.95})),glass:new THREE.MeshStandardMaterial({color:0x273e4c,metalness:.25,roughness:.3}),skin:new THREE.MeshStandardMaterial({color:0xe8b99a}),ally:[0x38c9ed,0x6fbd77,0xd99b43,0x9e7be8].map(c=>new THREE.MeshStandardMaterial({color:c})),dark:new THREE.MeshStandardMaterial({color:0x25202b})};
 const CHUNK=64,cell=8,world=new THREE.Group();scene.add(world);const chunks=new Map(),obstacles=[],rayObstacleMeshes=[];
@@ -60,7 +34,7 @@ const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb'
 function playBoss(type){if(!bossMixer)return;const names=Object.keys(bossActions);let name=names.find(n=>type==='attack'?/attack|slash|claw|hit/i.test(n):type==='die'?/die|death/i.test(n):/walk|run|move|idle/i.test(n))||names[0];if(!name)return;const a=bossActions[name];if(a===bossAction)return;a.reset().fadeIn(.18).play();bossAction?.fadeOut(.18);bossAction=a}
 const allies=[];function spawnAllies(){for(let i=0;i<4;i++){const g=makeHuman(mats.ally[i]);scene.add(g);g.position.set((i-1.5)*3,0,15+Math.random()*5);allies.push({group:g,hp:100,alive:true,respawn:0,goal:null,think:0,id:i})}}
 spawnAllies();function updateHUD(){$('bossfill').style.width=(bossHP/15000*100)+'%';$('bossnum').textContent=Math.ceil(bossHP)+' / 15000';$('playerfill').style.width=playerHP+'%';$('playernum').textContent=Math.ceil(playerHP)+' / 100';$('allycount').textContent=allies.filter(a=>a.alive).length}
-function nearestTarget(){const list=[{pos:player.position,type:'player',obj:player},...allies.filter(a=>a.alive).map(a=>({pos:a.group.position,type:'ally',obj:a}))].filter(t=>thermalCanSee(bossRoot,t.pos,t.obj,'target'));list.sort((a,b)=>a.pos.distanceTo(bossRoot.position)-b.pos.distanceTo(bossRoot.position));return list[0]}
+function nearestTarget(){const list=[{pos:player.position,type:'player',obj:player},...allies.filter(a=>a.alive).map(a=>({pos:a.group.position,type:'ally',obj:a}))];list.sort((a,b)=>a.pos.distanceTo(bossRoot.position)-b.pos.distanceTo(bossRoot.position));return list[0]}
 function burst(pos,color,count=18){for(let i=0;i<count;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.07+Math.random()*.08,6,5),new THREE.MeshBasicMaterial({color,transparent:true}));m.position.copy(pos);scene.add(m);const v=new THREE.Vector3((Math.random()-.5)*7,Math.random()*6,(Math.random()-.5)*7);particles.push({mesh:m,v,life:.6+Math.random()*.5})}}
 const particles=[];function damagePlayer(amount){if(invuln>0||gameOver)return;playerHP=Math.max(0,playerHP-amount);invuln=.7;burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0x55ddff,14);if(playerHP<=0){playerHP=100;player.position.set(0,0,8);$('message').textContent='YOU FELL — BACK INTO THE FIGHT';}updateHUD()}
 function damageBoss(amount){if(!alive)return;bossHP=Math.max(0,bossHP-amount);burst(bossRoot.position.clone().add(new THREE.Vector3(0,1.5,0)),0xff5a9d,8);if(bossHP<=0){alive=false;deadAt=performance.now()/1000;playBoss('die');$('message').textContent='NEZUKO DEFEATED';}updateHUD()}
@@ -74,56 +48,44 @@ addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&!e.repeat)
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=='function')return false;
  const p=actor.position,ud=actor.userData||(actor.userData={});
- let state=ud._vectorNodeState;
- if(!state)state=ud._vectorNodeState={nodes:[],index:0,obstacle:null,targetX:NaN,targetZ:NaN,stuck:0,drawAt:0};
- vectorNodeActors.add(actor);
  const dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);
- if(distance<.28){state.nodes=[];state.index=0;return false}
- if(state.nodes.length&&Math.hypot(target.x-state.targetX,target.z-state.targetZ)>6.5){state.nodes=[];state.index=0}
- if(!state.nodes.length){
-  const blocker=vectorNodeFindBlocker(p,target,records,radius);
-  if(blocker){
-   const route=vectorNodeBuildRoute(p,target,blocker,records,radius);
-   if(route){state.nodes=route;state.index=0;state.obstacle=blocker.identity;state.targetX=target.x;state.targetZ=target.z;state.stuck=0}
+ if(distance<.28){ud._contextSteering=null;return false}
+ const targetDirX=dx/distance,targetDirZ=dz/distance;
+ const shapes=vectorNodeShapes(records),padding=Math.max(.12,radius||0)+.2;
+ const lookAhead=Math.min(7.5,Math.max(2.6,Math.min(distance,7.5)));
+ const directBlocked=vectorNodePathBlocked(p,{x:p.x+targetDirX*lookAhead,z:p.z+targetDirZ*lookAhead},shapes,padding);
+ const targetValue=1.0,objectValue=directBlocked?1.0:0.0,previous=ud._contextSteering;
+ const angles=directBlocked?[0,12,-12,24,-24,38,-38,54,-54,72,-72,90,-90,112,-112,135,-135,155,-155,180]:[0];
+ let best=null,bestScore=-Infinity;
+ for(const degrees of angles){
+  const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a),vx=targetDirX*c-targetDirZ*s,vz=targetDirX*s+targetDirZ*c;
+  const end={x:p.x+vx*lookAhead,z:p.z+vz*lookAhead};
+  if(vectorNodePathBlocked(p,end,shapes,padding))continue;
+  let clearance=1;
+  for(let sample=1;sample<=5;sample++){
+   const qx=p.x+vx*lookAhead*sample/5,qz=p.z+vz*lookAhead*sample/5;
+   if(vectorNodePointBlocked(qx,qz,shapes,padding)){clearance=-1;break}
+   for(const shape of shapes){
+    const gx=Math.max(0,Math.abs(qx-shape.x)-shape.hx-padding),gz=Math.max(0,Math.abs(qz-shape.z)-shape.hz-padding);
+    clearance=Math.min(clearance,Math.min(1,Math.hypot(gx,gz)/2.2));
+   }
   }
+  if(clearance<0)continue;
+  const continuity=previous?(vx*previous.x+vz*previous.z):0;
+  const score=targetValue*(vx*targetDirX+vz*targetDirZ)+objectValue*(clearance*.32+continuity*.08);
+  if(score>bestScore){bestScore=score;best={x:vx,z:vz,angle:degrees,clearance}}
  }
- let waypoint=state.nodes[state.index];
- if(waypoint){
-  const wx=waypoint.x-p.x,wz=waypoint.z-p.z,wd=Math.hypot(wx,wz);
-  if(wd<Math.max(.32,radius*.55)){
-   state.index++;
-   if(state.index>=state.nodes.length){state.nodes=[];state.index=0;state.obstacle=null}
-   waypoint=state.nodes[state.index];
-  }
- }
- if(!waypoint){
-  const blocker=vectorNodeFindBlocker(p,target,records,radius);
-  if(blocker){
-   const route=vectorNodeBuildRoute(p,target,blocker,records,radius);
-   if(route){state.nodes=route;state.index=0;state.obstacle=blocker.identity;state.targetX=target.x;state.targetZ=target.z;waypoint=state.nodes[0]}
-  }
- }
- if(!waypoint){
-  const n=Math.min(distance,Math.max(0,speed)*dt);
-  if(n<=0)return false;
-  const bx=p.x,bz=p.z;moveStep(dx/distance*n,dz/distance*n);
-  const moved=Math.hypot(p.x-bx,p.z-bz);
-  if(moved>.0001){state.stuck=0;if(actor.rotation)actor.rotation.y=Math.atan2(p.x-bx,p.z-bz)}
-  return moved>.0001;
- }
- const vx=waypoint.x-p.x,vz=waypoint.z-p.z,vd=Math.hypot(vx,vz);
- if(vd<.001)return false;
- const step=Math.min(vd,Math.max(0,speed)*dt),beforeX=p.x,beforeZ=p.z;
- moveStep(vx/vd*step,vz/vd*step);
+ if(!best){ud._contextSteering={x:targetDirX,z:targetDirZ,targetValue,objectValue:1,blocked:true};return false}
+ const step=Math.min(distance,Math.max(0,speed)*dt);
+ if(step<=0)return false;
+ const beforeX=p.x,beforeZ=p.z;
+ moveStep(best.x*step,best.z*step);
  const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
- if(moved<.01){
-  state.stuck+=dt;
-  if(state.stuck>.55){state.nodes=[];state.index=0;state.obstacle=null;state.stuck=0}
- }else{
-  state.stuck=0;
+ if(moved>.0001){
   if(actor.rotation)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);
- }
- if(window.__fovShow)drawSampleBridgeDebug();
+  ud._contextSteering={x:best.x,z:best.z,targetValue,objectValue,blocked:directBlocked,angle:best.angle,clearance:best.clearance};
+ }else ud._contextSteering={x:best.x,z:best.z,targetValue,objectValue,blocked:true,stuck:true};
+ if(window.__fovShow&&typeof drawSampleBridgeDebug==='function')drawSampleBridgeDebug();
  return moved>.0001;
 }
 const VECTOR_NODE_DETECTION=8;
