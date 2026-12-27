@@ -28,7 +28,7 @@ function blocked(x,z,r){for(const o of obstacles){const qx=THREE.MathUtils.clamp
 function move(pos,dx,dz,r){let x=pos.x+dx,z=pos.z+dz;if(!blocked(x,z,r))return new THREE.Vector3(x,0,z);if(!blocked(x,pos.z,r))pos.x=x;if(!blocked(pos.x,z,r))pos.z=z;return pos}
 function makeHuman(color){const root=new THREE.Group(),torso=new THREE.Mesh(new THREE.CapsuleGeometry(.28,.55,4,8),color);torso.position.y=1.18;root.add(torso);const head=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),mats.skin);head.position.y=1.78;root.add(head);const armMat=color;const arms=[],legs=[];for(const side of [-1,1]){const a=new THREE.Mesh(new THREE.CapsuleGeometry(.09,.48,3,7),armMat);a.position.set(side*.38,1.22,0);root.add(a);arms.push(a);const l=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.55,3,7),mats.dark);l.position.set(side*.14,.48,0);root.add(l);legs.push(l)}root.userData={arms,legs,phase:Math.random()*6};return root}
 const player=makeHuman(new THREE.MeshStandardMaterial({color:0x38d9f2}));scene.add(player);player.position.set(0,0,8);
-const bossRoot=new THREE.Group();scene.add(bossRoot);const aiLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xff4b98,depthTest:false}));aiLine.visible=false;aiLine.renderOrder=20;scene.add(aiLine);let aiGizmos=false;function toggleAIGizmos(){aiGizmos=!aiGizmos;threeNodeGizmos=aiGizmos;for(const actor of threeNodeActors){const g=actor.userData?.threeNodeGizmo;if(g)g.visible=aiGizmos}aiLine.visible=aiGizmos;$('toggle').textContent='THREE NODE GIZMOS: '+(aiGizmos?'ON':'OFF')}$('toggle').addEventListener('click',toggleAIGizmos);let bossMixer=null,bossActions={},bossAction=null,bossModel=null;let bossHP=15000,playerHP=100,alive=true,deadAt=0,attackTimer=0,bossAttack=0,playerAttackAt=0,invuln=0,dodge=0,started=false,gameOver=false;
+const bossRoot=new THREE.Group();scene.add(bossRoot);const aiLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xff4b98,depthTest:false}));aiLine.visible=false;aiLine.renderOrder=20;scene.add(aiLine);let aiGizmos=false;function toggleAIGizmos(){aiGizmos=!aiGizmos;threeNodeGizmos=aiGizmos;for(const actor of threeNodeActors){const g=actor.userData?.threeNodeGizmo;if(g)g.visible=aiGizmos}aiLine.visible=aiGizmos;$('toggle').textContent='FOV / AI GIZMOS: '+(aiGizmos?'ON':'OFF')}$('toggle').addEventListener('click',toggleAIGizmos);let bossMixer=null,bossActions={},bossAction=null,bossModel=null;let bossHP=15000,playerHP=100,alive=true,deadAt=0,attackTimer=0,bossAttack=0,playerAttackAt=0,invuln=0,dodge=0,started=false,gameOver=false;
 const loader=new GLTFLoader();loader.load('./succubus_boss_for_model_engine.glb',g=>{bossModel=g.scene;bossModel.scale.setScalar(1.15);bossModel.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});bossRoot.add(bossModel);bossMixer=new THREE.AnimationMixer(bossModel);for(const clip of g.animations)bossActions[clip.name]=bossMixer.clipAction(clip);playBoss('idle')},undefined,()=>{$('message').textContent='BOSS MODEL FAILED TO LOAD'});
 function playBoss(type){if(!bossMixer)return;const names=Object.keys(bossActions);let name=names.find(n=>type==='attack'?/attack|slash|claw|hit/i.test(n):type==='die'?/die|death/i.test(n):/walk|run|move|idle/i.test(n))||names[0];if(!name)return;const a=bossActions[name];if(a===bossAction)return;a.reset().fadeIn(.18).play();bossAction?.fadeOut(.18);bossAction=a}
 const allies=[];function spawnAllies(){for(let i=0;i<4;i++){const g=makeHuman(mats.ally[i]);scene.add(g);g.position.set((i-1.5)*3,0,15+Math.random()*5);allies.push({group:g,hp:100,alive:true,respawn:0,goal:null,think:0,id:i})}}
@@ -41,7 +41,7 @@ function attack(){const now=performance.now()/1000;if(now-playerAttackAt<.48||!s
 function dodgePlayer(){if(invuln>0||dodge>0)return;dodge=.22;invuln=.75;const dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));player.position.addScaledVector(dir,4.5);burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0x55ddff,18)}
 let yaw=0,pitch=-.12,locked=false;const keys={};renderer.domElement.addEventListener('click',()=>{if(started&&!gameOver){if(!locked)renderer.domElement.requestPointerLock?.();else attack()}});$('begin').onclick=()=>{started=true;$('start').style.display='none';renderer.domElement.requestPointerLock?.();$('message').textContent='THE HUNT BEGINS'};
 document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0015,-.65,.35)});
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&!e.repeat)dodgePlayer();if(e.code==='KeyG'&&!e.repeat)toggleAIGizmos()});addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&!e.repeat)dodgePlayer();if(e.code==='KeyG'&&!e.repeat){toggleAIGizmos();setFOVDebug(aiGizmos)}});addEventListener('keyup',e=>keys[e.code]=false);
 
 
 let threeNodeGizmos=false;
@@ -75,12 +75,52 @@ function threeNodeTarget(actor,target,radius=.4){
  if(route){route.start={x:p.x,z:p.z};route.end=end;threeNodeActors.add(actor);threeNodeGizmo(actor,route);return {...route.middle,blocked:true}}
  threeNodeGizmo(actor,null);return {...end,blocked:false};
 }
-function threeNodeMove(actor,target,speed,dt,radius=.4){
- const goal=threeNodeTarget(actor,target,radius),dx=goal.x-actor.position.x,dz=goal.z-actor.position.z,d=Math.hypot(dx,dz);
- if(d<.001)return;
- const step=Math.min(speed*dt,d),next=move(actor.position,dx/d*step,dz/d*step,radius);
- actor.position.copy(next);actor.rotation.y=Math.atan2(dx,dz);
+
+function makeFOVSensor(actor,range=9,halfAngle=Math.PI/3){
+ const ud=actor.userData||(actor.userData={});
+ if(ud._fovSensor)return ud._fovSensor;
+ const group=new THREE.Group();group.name='FOV obstacle sensor (non-collidable)';group.position.set(0,0,0);
+ const mesh=new THREE.Mesh(new THREE.ConeGeometry(range*Math.tan(halfAngle),range,28,1,true),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false,wireframe:false}));
+ mesh.rotation.x=Math.PI/2;mesh.position.set(0,1.05,range/2);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=false;actor.add(group);
+ const events=new THREE.EventDispatcher(),active=new Map();
+ const sensor={group,events,active,range,halfAngle,update(records){
+  const yaw=actor.rotation?.y||0,fx=Math.sin(yaw),fz=Math.cos(yaw),seen=new Map();
+  for(const o of records||[]){if(!o)continue;const dx=o.x-actor.position.x,dz=o.z-actor.position.z,d=Math.hypot(dx,dz),rr=Math.max(0,o.r||0);
+   if(d>range+rr||d<.001)continue;
+   const dot=(dx*fx+dz*fz)/d;if(dot<Math.cos(halfAngle))continue;
+   seen.set(o.key??o,o);
+  }
+  for(const [key,o] of seen)if(!active.has(key)){active.set(key,o);events.dispatchEvent({type:'objectdetected',obstacle:o})}
+  for(const [key,o] of [...active])if(!seen.has(key)){active.delete(key);events.dispatchEvent({type:'objectleft',obstacle:o})}
+  return [...active.values()];
+ }};
+ ud._fovSensor=sensor;return sensor;
 }
+function fovPhysicsMove(actor,target,speed,dt,records,radius,moveStep){
+ const sensor=makeFOVSensor(actor),detected=sensor.update(records),p=actor.position;
+ if(!target||dt<=0)return false;
+ let dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
+ if(dist<.001)return false;
+ let sx=dx/dist,sz=dz/dist;
+ for(const o of detected){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz)||.001,clearance=Math.max(.1,od-(o.r||0)-radius),weight=THREE.MathUtils.clamp((4.2-clearance)/4.2,0,1);sx+=ox/od*weight*1.8;sz+=oz/od*weight*1.8}
+ const sl=Math.hypot(sx,sz)||1;sx/=sl;sz/=sl;
+ const ud=actor.userData||(actor.userData={}),v=ud._fovVelocity||(ud._fovVelocity={x:0,z:0}),blend=Math.min(1,dt*8);
+ v.x+=(sx*speed-v.x)*blend;v.z+=(sz*speed-v.z)*blend;
+ const beforeX=p.x,beforeZ=p.z;moveStep(v.x*dt,v.z*dt);
+ const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
+ if(moved<.0005){v.x*=.35;v.z*=.35}
+ if(moved>.0001)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);
+ return moved>.0001;
+}
+function setFOVDebug(show){
+ for(const root of scene.children){root.traverse?.(o=>{if(o.userData?._fovSensor)o.userData._fovSensor.group.visible=show})}
+}
+
+function nezukoObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:Math.hypot(o.hx,o.hz),key:o}))}
+function threeNodeMove(actor,target,speed,dt,radius=.4){
+ return fovPhysicsMove(actor,target,speed,dt,nezukoObstacleRecords(),radius,(dx,dz)=>{const next=move(actor.position,dx,dz,radius);actor.position.copy(next)});
+}
+
 const clock=new THREE.Clock();let time=0;function updateAlly(a,dt){if(!a.alive){a.respawn-=dt;if(a.respawn<=0){a.alive=true;a.hp=100;a.group.visible=true;a.group.position.set(player.position.x+(Math.random()-.5)*18,0,player.position.z-12-Math.random()*8)}return}a.think-=dt;const d=a.group.position.distanceTo(bossRoot.position);if(d<22){const away=a.group.position.clone().sub(bossRoot.position).setY(0).normalize();threeNodeMove(a.group,a.group.position.clone().add(away),d<8?7:4,dt,.35)}else if(a.think<=0){a.think=2+Math.random()*3;a.goal=new THREE.Vector3(a.group.position.x+(Math.random()-.5)*18,0,a.group.position.z+(Math.random()-.5)*18)}if(a.goal){const dir=a.goal.clone().sub(a.group.position).setY(0);if(dir.length()<.8)a.goal=null;else{dir.normalize();threeNodeMove(a.group,a.goal,2.3,dt,.35)}}const hit=d<2.4&&bossAttack<=0;if(hit){a.hp-=25;a.respawn=5;a.alive=false;a.group.visible=false;}}
 function updateBoss(dt){if(!alive){if(time-deadAt>=45){alive=true;bossHP=15000;bossRoot.position.set(player.position.x+24,0,player.position.z-25);if(bossModel)bossRoot.visible=true;$('message').textContent='NEZUKO RETURNS';burst(bossRoot.position.clone().add(new THREE.Vector3(0,1,0)),0xff6cae,70);updateHUD()}return}const target=nearestTarget();if(!target)return;const dx=target.pos.x-bossRoot.position.x,dz=target.pos.z-bossRoot.position.z,d=Math.hypot(dx,dz);bossRoot.rotation.y=Math.atan2(dx,dz);if(d>3.1){const speed=d>18?5.4:3.5;const v=new THREE.Vector3(dx/(d||1),0,dz/(d||1));threeNodeMove(bossRoot,target.pos,speed,dt,.75);playBoss('walk')}bossAttack-=dt;if(d<4.2&&bossAttack<=0){bossAttack=2.5;playBoss('attack');if(target.type==='player')damagePlayer(24);else{target.obj.hp-=35;if(target.obj.hp<=0){target.obj.alive=false;target.obj.respawn=5;target.obj.group.visible=false}}burst(target.pos.clone().add(new THREE.Vector3(0,1,0)),0xff397d,22)}}
 function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);time+=dt;if(started&&!gameOver){const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw)),dir=new THREE.Vector3();if(keys.KeyW)dir.add(forward);if(keys.KeyS)dir.sub(forward);if(keys.KeyD)dir.add(right);if(keys.KeyA)dir.sub(right);if(dir.lengthSq()){dir.normalize();const speed=keys.ShiftLeft||keys.ShiftRight?8:5;player.position.copy(move(player.position,dir.x*speed*dt,dir.z*speed*dt,.42));player.rotation.y=Math.atan2(dir.x,dir.z)}if(dodge>0)dodge-=dt;if(invuln>0)invuln-=dt;for(const a of allies)updateAlly(a,dt);updateBoss(dt);if(aiGizmos&&alive){aiLine.geometry.setFromPoints([bossRoot.position.clone().add(new THREE.Vector3(0,1.5,0)),nearestTarget()?.pos.clone().add(new THREE.Vector3(0,1,0))||bossRoot.position]);aiLine.visible=true}else aiLine.visible=false;if(bossMixer)bossMixer.update(dt);for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.v.y-=9*dt;p.mesh.position.addScaledVector(p.v,dt);p.mesh.scale.multiplyScalar(.97);if(p.life<=0){scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();particles.splice(i,1)}}const camOffset=new THREE.Vector3(Math.sin(yaw)*10,6+pitch*5,Math.cos(yaw)*10);const desired=player.position.clone().add(camOffset);camera.position.lerp(desired,1-Math.exp(-dt*7));camera.lookAt(player.position.clone().add(new THREE.Vector3(0,1.2,0)));updateChunks(player.position);updateHUD()}renderer.render(scene,camera)}
