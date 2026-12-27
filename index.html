@@ -3,7 +3,7 @@
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#10060d;color:#fff;font:14px system-ui}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none;padding:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.panel{background:#170b18dc;border:1px solid #ff8ab866;border-radius:12px;padding:11px 15px;min-width:210px;backdrop-filter:blur(8px);text-shadow:0 2px 8px #000}.label{font-size:11px;letter-spacing:2px;color:#ffb2d0}.bar{height:11px;background:#38202e;border-radius:8px;overflow:hidden;margin-top:7px}.fill{height:100%;width:100%;background:linear-gradient(90deg,#ff3c79,#ffb0d1)}#playerfill{background:linear-gradient(90deg,#42d7ff,#b4f8ff)}#help{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#170b18e8;padding:10px 16px;border:1px solid #ff8ab855;border-radius:10px;text-align:center;white-space:nowrap;font-size:12px;color:#ffd9e8;pointer-events:none}#message{position:fixed;inset:43% 0 auto;text-align:center;font-size:clamp(24px,5vw,54px);font-weight:900;text-shadow:0 0 24px #ff287a;pointer-events:none;color:#fff}#start{position:fixed;inset:0;display:grid;place-items:center;z-index:5;background:radial-gradient(ellipse,#3b1428ee,#09030afa);text-align:center}#panel{max-width:620px;padding:32px}h1{font-size:clamp(40px,8vw,78px);letter-spacing:.13em;margin:0;color:#ffc2dc}p{line-height:1.8;color:#f1cddd}button{padding:13px 24px;border:1px solid #ff8ab8;border-radius:8px;background:#8e2453;color:white;font-weight:800;letter-spacing:2px;cursor:pointer}#toggle{position:fixed;right:16px;bottom:16px;pointer-events:auto;z-index:3;padding:8px 12px;font-size:11px}
 </style>
-<script type="importmap">{"imports":{"@recast-navigation/core":"https://unpkg.com/@recast-navigation/core@0.38.0/dist/index.mjs","@recast-navigation/wasm":"https://unpkg.com/@recast-navigation/wasm@0.38.0/dist/recast-navigation.wasm-compat.js","@recast-navigation/generators":"https://unpkg.com/@recast-navigation/generators@0.38.0/dist/index.mjs","@recast-navigation/three":"https://unpkg.com/@recast-navigation/three@0.38.0/dist/index.mjs","three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head><body>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","three-pathfinding":"https://esm.sh/three-pathfinding@1.3.0?external=three"}}</script></head><body>
 <div id="hud"><div class="panel"><div class="label">NEZUKO · BOSS VITALITY</div><div class="bar"><div id="bossfill" class="fill"></div></div><div id="bossnum">15000 / 15000</div></div><div class="panel"><div class="label">PLAYER VITALITY</div><div class="bar"><div id="playerfill" class="fill"></div></div><div id="playernum">100 / 100</div><div class="label" style="margin-top:8px">SURVIVORS: <span id="allycount">4</span></div></div></div>
 <div id="help">CLICK TO CAPTURE · WASD MOVE · MOUSE LOOK · CLICK ATTACK · SPACE DODGE · SHIFT SPRINT</div><div id="message">SURVIVE THE CITY</div>
 <div id="start"><div id="panel"><h1>NEZUKO</h1><p>Explore the city, protect the survivors, and face the demon.<br>Strike when there is an opening. Dodge before the next attack.</p><button id="begin">ENTER THE CITY</button></div></div><button id="toggle">VECTOR GIZMOS: OFF</button>
@@ -23,7 +23,7 @@ function makeChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=
  for(let ix=0;ix<4;ix++)for(let iz=0;iz<4;iz++){const x=5+ix*16,z=5+iz*16;if(hash(cx*13+ix,cz*17+iz)>.82)continue;const w=7+hash(cx+ix,cz+iz,1)*5,d=7+hash(cx+ix,cz+iz,2)*5,h=7+hash(cx+ix,cz+iz,3)*20;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mats.building[Math.floor(hash(cx+ix,cz+iz,4)*mats.building.length)]);b.position.set(x+w/2,h/2,z+d/2);b.castShadow=true;b.receiveShadow=true;g.add(b);b.userData.rayObstacle=true;b.userData.recastObstacle=true;rayObstacleMeshes.push(b);g.userData.rayObstacles.push(b);const o={x:cx*CHUNK+x+w/2,z:cz*CHUNK+z+d/2,hx:w/2+.8,hz:d/2+.8};obstacles.push(o);g.userData.obstacles.push(o);
   for(let floor=1;floor<h/3;floor++){const win=new THREE.Mesh(new THREE.BoxGeometry(w*.45,.85,.08),mats.glass);win.position.set(x+w/2,Math.min(h-.8,floor*3),z+d/2+d/2+.05);g.add(win)}
  }
- const park=new THREE.Mesh(new THREE.PlaneGeometry(12,12),mats.side);park.rotation.x=-Math.PI/2;park.position.set(32,.01,32);park.userData.recastWalkable=true;g.add(park);chunks.set(key,g);scheduleRecastNavigationRebuild()}
+ const park=new THREE.Mesh(new THREE.PlaneGeometry(12,12),mats.side);park.rotation.x=-Math.PI/2;park.position.set(32,.01,32);park.userData.recastWalkable=true;g.add(park);chunks.set(key,g);scheduleThreePathfindingRebuild()}
 function updateChunks(pos){const cx=Math.floor(pos.x/CHUNK),cz=Math.floor(pos.z/CHUNK);for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++)makeChunk(x,z);for(const [k,g] of chunks){const [x,z]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(z-cz)>3){world.remove(g);for(const o of g.userData.obstacles){const i=obstacles.indexOf(o);if(i>=0)obstacles.splice(i,1)}for(const mesh of g.userData.rayObstacles||[]){const i=rayObstacleMeshes.indexOf(mesh);if(i>=0)rayObstacleMeshes.splice(i,1)}chunks.delete(k)}}}
 function blocked(x,z,r){for(const o of obstacles){const qx=THREE.MathUtils.clamp(x,o.x-o.hx,o.x+o.hx),qz=THREE.MathUtils.clamp(z,o.z-o.hz,o.z+o.hz);if((x-qx)**2+(z-qz)**2<r*r)return true}return false}
 function move(pos,dx,dz,r){let x=pos.x+dx,z=pos.z+dz;if(!blocked(x,z,r))return new THREE.Vector3(x,0,z);if(!blocked(x,pos.z,r))pos.x=x;if(!blocked(pos.x,z,r))pos.z=z;return pos}
@@ -46,107 +46,133 @@ addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&!e.repeat)
 
 
 
-const recastNavigation={ready:false,query:null,buildTimer:0,version:0,agentRadius:.42,statusEl:null,buildCount:0};
-function setRecastStatus(message,color='#f0c84b'){
- if(!recastNavigation.statusEl){
-  const el=document.createElement('div');el.id='recast-runtime-status';
-  Object.assign(el.style,{position:'fixed',left:'10px',bottom:'10px',zIndex:'999999',padding:'7px 10px',borderRadius:'6px',background:'rgba(0,0,0,.82)',border:'1px solid '+color,color,font:'12px/1.35 monospace',letterSpacing:'.3px',pointerEvents:'none',boxShadow:'0 2px 12px rgba(0,0,0,.35)'});
-  el.textContent='RECAST: '+message;document.body.appendChild(el);recastNavigation.statusEl=el;
- }else{recastNavigation.statusEl.textContent='RECAST: '+message;recastNavigation.statusEl.style.borderColor=color;recastNavigation.statusEl.style.color=color;}
+
+const threePathfinding={ready:false,pathfinder:null,zoneId:'game',version:0,buildTimer:0,mask:null,maskVisible:false,statusEl:null,buildCount:0};
+function setThreePathStatus(message,color='#9fc5ff'){
+ let el=threePathfinding.statusEl;
+ if(!el){el=document.createElement('div');el.id='three-pathfinding-status';Object.assign(el.style,{position:'fixed',left:'10px',bottom:'10px',zIndex:'999999',padding:'7px 10px',borderRadius:'6px',background:'rgba(0,0,0,.82)',border:'1px solid '+color,color,font:'12px/1.35 monospace',pointerEvents:'none',boxShadow:'0 2px 12px rgba(0,0,0,.35)'});document.body.appendChild(el);threePathfinding.statusEl=el}
+ el.textContent='THREE-PATHFINDING: '+message;el.style.borderColor=color;el.style.color=color;
 }
-window.__recastNavigation=recastNavigation;
-async function bootRecastNavigation(){
- setRecastStatus('LOADING LIBRARY');
- try{
-  const [core,generators,threeHelpers]=await Promise.all([
-   import('@recast-navigation/core'),import('@recast-navigation/generators'),import('@recast-navigation/three')
-  ]);
-  await core.init();
-  recastNavigation.NavMeshQuery=core.NavMeshQuery;
-  recastNavigation.generateSoloNavMesh=generators.generateSoloNavMesh;
-  recastNavigation.getPositionsAndIndices=threeHelpers.getPositionsAndIndices;
-  recastNavigation.ready=true;
-  setRecastStatus('LIBRARY READY · BUILDING NAVMESH');
-  if(!rebuildRecastNavigation())setRecastStatus('LIBRARY READY · NAVMESH NOT BUILT');
- }catch(error){console.error('Recast Navigation failed to initialize:',error);recastNavigation.error=String(error);setRecastStatus('LOAD FAILED · '+String(error).slice(0,110),'#ff6262')}
+function setThreePathMaskVisible(show){
+ threePathfinding.maskVisible=!!show;
+ if(threePathfinding.mask)threePathfinding.mask.visible=threePathfinding.maskVisible;
+ if(typeof fpeContinuousFloorMask!=='undefined'&&fpeContinuousFloorMask)fpeContinuousFloorMask.visible=threePathfinding.maskVisible;
+ setThreePathStatus((threePathfinding.ready?'ACTIVE':'LOADING')+' · BLUE MASK '+(show?'ON':'OFF'),show?'#72aaff':'#9fc5ff');
 }
-function rebuildRecastNavigation(){
- if(!recastNavigation.ready||!scene)return false;
+window.__threePathfinding=threePathfinding;
+async function bootThreePathfinding(){
+ setThreePathStatus('LOADING LIBRARY');
  try{
-  scene.updateMatrixWorld(true);
-  const meshes=[];
-  scene.traverse(o=>{if(o.isMesh&&o.visible&&(o.userData.recastWalkable||o.userData.recastObstacle))meshes.push(o)});
-  const floors=meshes.filter(o=>o.userData.recastWalkable).length;
-  if(!floors){setRecastStatus('NO WALKABLE MESH TAGGED · '+meshes.length+' tagged meshes','#ff6262');return false}
-  const [positions,indices]=recastNavigation.getPositionsAndIndices(meshes);
-  if(!positions||!indices||positions.length<9||indices.length<3){setRecastStatus('EMPTY GEOMETRY · '+floors+' floor meshes','#ff6262');return false}
-  const cellSize=.2,cellHeight=.2;
-  const result=recastNavigation.generateSoloNavMesh(positions,indices,{
-   cs:cellSize,ch:cellHeight,walkableRadius:Math.ceil(recastNavigation.agentRadius/cellSize),
-   walkableHeight:Math.ceil(1.8/cellHeight),walkableClimb:Math.floor(.35/cellHeight)
-  });
-  if(!result?.success||!result.navMesh){console.warn('Recast navmesh build did not succeed',result);setRecastStatus('BUILD FAILED · '+positions.length/3+' verts','#ff6262');return false}
-  recastNavigation.navMesh=result.navMesh;
-  recastNavigation.query=new recastNavigation.NavMeshQuery(result.navMesh);
-  recastNavigation.version++;recastNavigation.buildCount++;
-  setRecastStatus('ACTIVE · '+floors+' floors · '+meshes.length+' meshes · build '+recastNavigation.buildCount,'#67e58a');
-  console.info('Recast navmesh active',{floors,meshes:meshes.length,vertices:positions.length/3,triangles:indices.length/3,version:recastNavigation.version});
+  const mod=await import('three-pathfinding');
+  threePathfinding.Pathfinding=mod.Pathfinding||mod.default?.Pathfinding||mod.default;
+  if(typeof threePathfinding.Pathfinding!=='function')throw new Error('Pathfinding export not found');
+  threePathfinding.pathfinder=new threePathfinding.Pathfinding();
+  threePathfinding.ready=true;
+  setThreePathStatus('LIBRARY READY · BUILDING POLYGON MASK');
+  rebuildThreePathfinding();
+ }catch(error){threePathfinding.error=String(error);console.error('three-pathfinding failed to initialize',error);setThreePathStatus('LOAD FAILED · '+String(error).slice(0,100),'#ff6969')}
+}
+function buildThreePathMaskGeometry(){
+ scene.updateMatrixWorld(true);
+ const parts=[];
+ const addGeometry=(geometry)=>{
+  const p=geometry.getAttribute('position'),idx=geometry.index;
+  if(!p||p.count<3)return;
+  const positions=[],indices=[];
+  for(let i=0;i<p.count;i++)positions.push(p.getX(i),p.getY(i),p.getZ(i));
+  if(idx){for(let i=0;i<idx.count;i++)indices.push(idx.getX(i))}
+  else for(let i=0;i<p.count;i++)indices.push(i);
+  parts.push({positions,indices});
+ };
+ if(typeof fpeContinuousFloorMask!=='undefined'&&fpeContinuousFloorMask){
+  fpeContinuousFloorMask.updateMatrixWorld(true);
+  const g=fpeContinuousFloorMask.geometry.clone();g.applyMatrix4(fpeContinuousFloorMask.matrixWorld);addGeometry(g);g.dispose();
+ }else{
+  const floors=[],obstacles=[];
+  scene.traverse(o=>{if(!o.isMesh||!o.visible)return;if(o.userData?.recastWalkable)floors.push(o);else if(o.userData?.recastObstacle)obstacles.push(o)});
+  const floorBoxes=[];
+  for(const floor of floors){floor.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(floor);if(!Number.isFinite(b.min.x)||b.max.x-b.min.x<.1||b.max.z-b.min.z<.1)continue;const y=b.max.y;const area=(b.max.x-b.min.x)*(b.max.z-b.min.z);if(floorBoxes.some(q=>q.area>area*.98&&q.box.min.x<=b.min.x+.02&&q.box.max.x>=b.max.x-.02&&q.box.min.z<=b.min.z+.02&&q.box.max.z>=b.max.z-.02&&Math.abs(q.y-y)<.2))continue;floorBoxes.push({mesh:floor,box:b,y,area})}
+  for(const floor of floorBoxes){
+   const b=floor.box,shape=new THREE.Shape(),w=b.max.x-b.min.x,d=b.max.z-b.min.z;
+   shape.moveTo(0,0);shape.lineTo(w,0);shape.lineTo(w,d);shape.lineTo(0,d);shape.closePath();
+   for(const obstacle of obstacles){
+    obstacle.updateMatrixWorld(true);const ob=new THREE.Box3().setFromObject(obstacle);
+    if(ob.max.y<floor.y-.25||ob.min.y>floor.y+2.5||ob.max.x<b.min.x-2||ob.min.x>b.max.x+2||ob.max.z<b.min.z-2||ob.min.z>b.max.z+2)continue;
+    const rec=obstacle.userData?.locustObstacle;
+    let points=[];
+    if(rec&&Number.isFinite(rec.x)&&Number.isFinite(rec.z)&&Number.isFinite(rec.r)){
+     const radius=Math.max(.75,rec.r+.65),cx=rec.x,cz=rec.z;
+     for(let k=0;k<12;k++){const a=-k*Math.PI*2/12;points.push([cx+Math.cos(a)*radius,cz+Math.sin(a)*radius])}
+    }else{
+     const pad=.62,left=Math.max(b.min.x,ob.min.x-pad),right=Math.min(b.max.x,ob.max.x+pad),near=Math.max(b.min.z,ob.min.z-pad),far=Math.min(b.max.z,ob.max.z+pad);
+     if(right-left<.08||far-near<.08)continue;
+     points=[[left,near],[left,far],[right,far],[right,near]];
+    }
+    const hole=new THREE.Path();hole.moveTo(points[0][0]-b.min.x,points[0][1]-b.min.z);
+    for(let k=1;k<points.length;k++)hole.lineTo(points[k][0]-b.min.x,points[k][1]-b.min.z);
+    hole.closePath();shape.holes.push(hole);
+   }
+   const g=new THREE.ShapeGeometry(shape,1),p=g.getAttribute('position');
+   for(let i=0;i<p.count;i++){const x=p.getX(i)+b.min.x,z=p.getY(i)+b.min.z;p.setXYZ(i,x,floor.y+.035,z)}
+   p.needsUpdate=true;g.computeVertexNormals();addGeometry(g);g.dispose();
+  }
+ }
+ if(!parts.length)return null;
+ const positions=[],indices=[];let offset=0;
+ for(const part of parts){positions.push(...part.positions);for(const i of part.indices)indices.push(i+offset);offset+=part.positions.length/3}
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setIndex(indices);geometry.computeVertexNormals();return geometry;
+}
+function rebuildThreePathfinding(){
+ if(!threePathfinding.ready||!scene)return false;
+ try{
+  const geometry=buildThreePathMaskGeometry();
+  if(!geometry||!geometry.getAttribute('position')||geometry.getAttribute('position').count<3){setThreePathStatus('NO WALKABLE FLOOR GEOMETRY','#ff6969');return false}
+  const zone=threePathfinding.Pathfinding.createZone(geometry);
+  threePathfinding.pathfinder.setZoneData(threePathfinding.zoneId,zone);
+  if(threePathfinding.mask){scene.remove(threePathfinding.mask);threePathfinding.mask.geometry.dispose();threePathfinding.mask.material.dispose()}
+  const material=new THREE.MeshBasicMaterial({color:0x126bff,side:THREE.DoubleSide,transparent:true,opacity:.28,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+  threePathfinding.mask=new THREE.Mesh(geometry,material);threePathfinding.mask.name='Three-pathfinding clipped polygon floor mask';threePathfinding.mask.renderOrder=3;threePathfinding.mask.visible=threePathfinding.maskVisible;threePathfinding.mask.userData={navigationOnly:true,noCollision:true};scene.add(threePathfinding.mask);
+  threePathfinding.version++;threePathfinding.buildCount++;
+  setThreePathStatus('ACTIVE · '+geometry.getAttribute('position').count+' MASK VERTICES · BUILD '+threePathfinding.buildCount,'#72e59b');
   return true;
- }catch(error){console.error('Recast navmesh build failed:',error);setRecastStatus('BUILD ERROR · '+String(error).slice(0,110),'#ff6262');return false}
+ }catch(error){console.error('three-pathfinding mask build failed',error);setThreePathStatus('BUILD FAILED · '+String(error).slice(0,100),'#ff6969');return false}
 }
-function scheduleRecastNavigationRebuild(){
- if(!recastNavigation.ready)return;
- setRecastStatus('REBUILD QUEUED');
- clearTimeout(recastNavigation.buildTimer);
- recastNavigation.buildTimer=setTimeout(()=>{if(!rebuildRecastNavigation())setRecastStatus('UPDATE FAILED · PREVIOUS NAVMESH RETAINED','#ffb35c')},500);
+function scheduleThreePathfindingRebuild(){
+ if(!threePathfinding.ready)return;
+ setThreePathStatus('POLYGON MASK REBUILD QUEUED');
+ clearTimeout(threePathfinding.buildTimer);
+ threePathfinding.buildTimer=setTimeout(()=>rebuildThreePathfinding(),450);
 }
-function moveWithRecast(actor,target,speed,dt,moveStep){
- if(!recastNavigation.query||!actor?.position||!target||dt<=0)return null;
+function moveWithThreePathfinding(actor,target,speed,dt,moveStep){
+ if(!threePathfinding.pathfinder||!actor?.position||!target||dt<=0)return false;
  const p=actor.position,ud=actor.userData||(actor.userData={}),now=performance.now();
- let cache=ud._recastPath;
- const targetShift=cache?Math.hypot(cache.tx-target.x,cache.tz-target.z):Infinity;
- const needsPath=!cache||cache.version!==recastNavigation.version||now-cache.at>850||targetShift>1.8||cache.stuckTime>.32;
- if(needsPath){
+ let cache=ud._threePathPath;
+ const shift=cache?Math.hypot(cache.tx-target.x,cache.tz-target.z):Infinity;
+ if(!cache||cache.version!==threePathfinding.version||shift>1.5||now-cache.at>1000||cache.stuck>.35){
   try{
-   const start=recastNavigation.query.findClosestPoint({x:p.x,y:p.y,z:p.z});
-   const end=recastNavigation.query.findClosestPoint({x:target.x,y:Number.isFinite(target.y)?target.y:0,z:target.z});
-   if(!start?.success||!end?.success){ud._recastPath=null;return false}
-   const found=recastNavigation.query.computePath(start.point,end.point);
-   if(!found?.success||!Array.isArray(found.path)||!found.path.length){ud._recastPath=null;return false}
-   const path=found.path;
-   cache=ud._recastPath={at:now,tx:target.x,tz:target.z,version:recastNavigation.version,path,index:path.length>1?1:0,stuckTime:0,lastX:p.x,lastZ:p.z,lastMoveAt:now};
-  }catch(error){ud._recastPath=null;return false}
+   const start=new THREE.Vector3(p.x,Number.isFinite(p.y)?p.y:0,p.z),end=new THREE.Vector3(target.x,Number.isFinite(target.y)?target.y:0,target.z);
+   const group=threePathfinding.pathfinder.getGroup(threePathfinding.zoneId,start);
+   if(group===null||group===undefined){ud._threePathPath=null;return false}
+   const found=threePathfinding.pathfinder.findPath(start,end,threePathfinding.zoneId,group);
+   if(!found||!found.length){ud._threePathPath=null;return false}
+   cache=ud._threePathPath={at:now,tx:target.x,tz:target.z,version:threePathfinding.version,path:found,index:0,stuck:0};
+  }catch(error){ud._threePathPath=null;return false}
  }
- const path=cache.path;
- while(cache.index<path.length-1&&Math.hypot(path[cache.index].x-p.x,path[cache.index].z-p.z)<.48)cache.index++;
- const waypoint=path[Math.min(cache.index,path.length-1)];
- let dx=waypoint.x-p.x,dz=waypoint.z-p.z,d=Math.hypot(dx,dz);
- if(d<.055){
-  if(cache.index<path.length-1){cache.index++;return true}
-  return false;
- }
- const step=Math.min(d,Math.max(0,speed)*dt),beforeX=p.x,beforeZ=p.z;
+ while(cache.index<cache.path.length-1&&Math.hypot(cache.path[cache.index].x-p.x,cache.path[cache.index].z-p.z)<.55)cache.index++;
+ const point=cache.path[Math.min(cache.index,cache.path.length-1)],dx=point.x-p.x,dz=point.z-p.z,d=Math.hypot(dx,dz);
+ if(d<.06){if(cache.index<cache.path.length-1){cache.index++;return true}return false}
+ const beforeX=p.x,beforeZ=p.z,step=Math.min(d,Math.max(0,speed)*dt);
  moveStep(dx/d*step,dz/d*step);
  const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
- if(moved>.001){
-  if(actor.rotation)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);
-  cache.stuckTime=0;cache.lastX=p.x;cache.lastZ=p.z;cache.lastMoveAt=now;
-  ud._recastNavigation={active:true,waypoint:cache.index,pathLength:path.length};
-  return true;
- }
- cache.stuckTime=(cache.stuckTime||0)+dt;
- ud._recastNavigation={active:false,stuck:true,waypoint:cache.index,pathLength:path.length};
- if(cache.stuckTime>.32)ud._recastPath=null;
- return false;
+ if(moved>.001){cache.stuck=0;if(actor.rotation)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);ud._threePathNavigation={active:true,index:cache.index,pathLength:cache.path.length};return true}
+ cache.stuck=(cache.stuck||0)+dt;ud._threePathNavigation={active:false,stuck:true,index:cache.index,pathLength:cache.path.length};if(cache.stuck>.35)ud._threePathPath=null;return false;
 }
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
- if(!recastNavigation.query){
-  if(recastNavigation.ready)setRecastStatus('WAITING FOR RECAST NAVMESH');
-  return false;
- }
- const recastMoved=moveWithRecast(actor,target,speed,dt,moveStep);
- return recastMoved===null?false:recastMoved;
+ return moveWithThreePathfinding(actor,target,speed,dt,moveStep);
 }
+window.addEventListener('keydown',e=>{if(e.code==='KeyN'&&!e.repeat)setThreePathMaskVisible(!threePathfinding.maskVisible)});
+
+
 function vectorNodeShape(record){
  if(!record)return null;
  const raw=record.bounds||(record.key&&typeof record.key==='object'?record.key:record);
@@ -256,5 +282,5 @@ function sampleMoveActor(actor,target,speed,dt,radius=.4){
 const clock=new THREE.Clock();let time=0;function updateAlly(a,dt){if(!a.alive){a.respawn-=dt;if(a.respawn<=0){a.alive=true;a.hp=100;a.group.visible=true;a.group.position.set(player.position.x+(Math.random()-.5)*18,0,player.position.z-12-Math.random()*8)}return}a.think-=dt;const d=a.group.position.distanceTo(bossRoot.position);if(d<22){const away=a.group.position.clone().sub(bossRoot.position).setY(0).normalize();sampleMoveActor(a.group,a.group.position.clone().add(away),d<8?7:4,dt,.35)}else if(a.think<=0){a.think=2+Math.random()*3;a.goal=new THREE.Vector3(a.group.position.x+(Math.random()-.5)*18,0,a.group.position.z+(Math.random()-.5)*18)}if(a.goal){const dir=a.goal.clone().sub(a.group.position).setY(0);if(dir.length()<.8)a.goal=null;else{dir.normalize();sampleMoveActor(a.group,a.goal,2.3,dt,.35)}}const hit=d<2.4&&bossAttack<=0;if(hit){a.hp-=25;a.respawn=5;a.alive=false;a.group.visible=false;}}
 function updateBoss(dt){if(!alive){if(time-deadAt>=45){alive=true;bossHP=15000;bossRoot.position.set(player.position.x+24,0,player.position.z-25);if(bossModel)bossRoot.visible=true;$('message').textContent='NEZUKO RETURNS';burst(bossRoot.position.clone().add(new THREE.Vector3(0,1,0)),0xff6cae,70);updateHUD()}return}const target=nearestTarget();if(!target)return;const dx=target.pos.x-bossRoot.position.x,dz=target.pos.z-bossRoot.position.z,d=Math.hypot(dx,dz);bossRoot.rotation.y=Math.atan2(dx,dz);if(d>3.1){const speed=d>18?5.4:3.5;const v=new THREE.Vector3(dx/(d||1),0,dz/(d||1));sampleMoveActor(bossRoot,target.pos,speed,dt,.75);playBoss('walk')}bossAttack-=dt;if(d<4.2&&bossAttack<=0){bossAttack=2.5;playBoss('attack');if(target.type==='player')damagePlayer(24);else{target.obj.hp-=35;if(target.obj.hp<=0){target.obj.alive=false;target.obj.respawn=5;target.obj.group.visible=false}}burst(target.pos.clone().add(new THREE.Vector3(0,1,0)),0xff397d,22)}}
 function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);time+=dt;if(started&&!gameOver){const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw)),dir=new THREE.Vector3();if(keys.KeyW)dir.add(forward);if(keys.KeyS)dir.sub(forward);if(keys.KeyD)dir.add(right);if(keys.KeyA)dir.sub(right);if(dir.lengthSq()){dir.normalize();const speed=keys.ShiftLeft||keys.ShiftRight?8:5;player.position.copy(move(player.position,dir.x*speed*dt,dir.z*speed*dt,.42));player.rotation.y=Math.atan2(dir.x,dir.z)}if(dodge>0)dodge-=dt;if(invuln>0)invuln-=dt;for(const a of allies)updateAlly(a,dt);updateBoss(dt);if(aiGizmos&&alive){aiLine.geometry.setFromPoints([bossRoot.position.clone().add(new THREE.Vector3(0,1.5,0)),nearestTarget()?.pos.clone().add(new THREE.Vector3(0,1,0))||bossRoot.position]);aiLine.visible=true}else aiLine.visible=false;if(bossMixer)bossMixer.update(dt);for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.v.y-=9*dt;p.mesh.position.addScaledVector(p.v,dt);p.mesh.scale.multiplyScalar(.97);if(p.life<=0){scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();particles.splice(i,1)}}const camOffset=new THREE.Vector3(Math.sin(yaw)*10,6+pitch*5,Math.cos(yaw)*10);const desired=player.position.clone().add(camOffset);camera.position.lerp(desired,1-Math.exp(-dt*7));camera.lookAt(player.position.clone().add(new THREE.Vector3(0,1.2,0)));updateChunks(player.position);updateHUD()}renderer.render(scene,camera)}
-updateChunks(player.position);bootRecastNavigation();bossRoot.position.set(20,0,-18);tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+updateChunks(player.position);bootThreePathfinding();bossRoot.position.set(20,0,-18);tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
