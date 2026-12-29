@@ -42,7 +42,7 @@ function attack(){const now=performance.now()/1000;if(now-playerAttackAt<.48||!s
 function dodgePlayer(){if(invuln>0||dodge>0)return;dodge=.22;invuln=.75;const dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));player.position.addScaledVector(dir,4.5);burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0x55ddff,18)}
 let yaw=0,pitch=-.12,locked=false;const keys={};renderer.domElement.addEventListener('click',()=>{if(started&&!gameOver){if(!locked)renderer.domElement.requestPointerLock?.();else attack()}});$('begin').onclick=()=>{started=true;$('start').style.display='none';renderer.domElement.requestPointerLock?.();$('message').textContent='THE HUNT BEGINS'};
 document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0015,-.65,.35)});
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&!e.repeat)dodgePlayer();if(e.code==='KeyG'&&!e.repeat){toggleAIGizmos();setFOVDebug(!window.__fovShow)}});addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&!e.repeat)dodgePlayer();if(e.code==='KeyG'&&!e.repeat){toggleAIGizmos();setFOVDebug(!window.__fovShow);setRollingSphereDebug(!window.__fovShow)}});addEventListener('keyup',e=>keys[e.code]=false);
 
 
 
