@@ -526,12 +526,14 @@ function setFOVDebug(show){
  window.__fovShow=!!show;
  const group=window.__sampleBridgeDebugGroup;if(group)group.visible=!!show;
  if(show)drawSampleBridgeDebug();
+ if(window.__vector3FloorNavDebugGroup)window.__vector3FloorNavDebugGroup.visible=!!show;
 }
 
 function setFOVDebug(show){
  window.__fovShow=!!show;
  if(sampleBridgeDebugGroup)sampleBridgeDebugGroup.visible=!!show;
  if(show)drawSampleBridgeDebug();
+ if(window.__vector3FloorNavDebugGroup)window.__vector3FloorNavDebugGroup.visible=!!show;
 }
 
 function nezukoObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:Math.hypot(o.hx,o.hz),key:o}))}
