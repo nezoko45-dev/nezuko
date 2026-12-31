@@ -9,6 +9,12 @@
 <div id="start"><div id="panel"><h1>NEZUKO</h1><p>Explore the city, protect the survivors, and face the demon.<br>Strike when there is an opening. Dodge before the next attack.</p><button id="begin">ENTER THE CITY</button></div></div><button id="toggle">NAV NODES: OFF</button>
 <script type="module">
 function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
+ actor.path=actor.path&&typeof actor.path==='object'?actor.path:{};
+ const soundNow=performance.now();
+ if(soundNow<(actor.path.nextSoundEmitAt||0)&&actor.path.lastSoundSteering){
+  return {...actor.path.lastSoundSteering,events:actor.path.soundEvents||[]};
+ }
+ actor.path.nextSoundEmitAt=soundNow+1750;
  const body=Math.max(.15,Number(radius)||.4),shapes=shapesOverride||vectorNodeShapes(records||[]);
  const events=[],tx=target.x-p.x,tz=target.z-p.z,targetDistance=Math.hypot(tx,tz)||1;
  // The target emits an attractive radial sound event; obstacles emit repulsive events.
@@ -34,24 +40,6 @@ function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
   repelStrength+=strength;
   if(clearance<nearestGap){nearestGap=clearance;nearest=shape}
  }
- actor.path=actor.path&&typeof actor.path==='object'?actor.path:{};
- const soundNow=performance.now(),soundLife=1750;
- const soundCache=actor.path.soundEventCache&&typeof actor.path.soundEventCache==='object'?actor.path.soundEventCache:{};
- const liveKeys=new Set();
- for(const event of events){
-  const key=event.kind+':'+event.x.toFixed(2)+':'+event.z.toFixed(2);
-  liveKeys.add(key);event.expiresAt=soundNow+soundLife;soundCache[key]=event;
- }
- for(const [key,event] of Object.entries(soundCache)){
-  if(event.expiresAt<=soundNow){delete soundCache[key];continue}
-  if(liveKeys.has(key)||event.kind!=='obstacle')continue;
-  const fade=(event.expiresAt-soundNow)/soundLife,weight=event.strength*fade;
-  repelX+=event.nx*weight;repelZ+=event.nz*weight;
-  tangentX+=event.tx*weight;tangentZ+=event.tz*weight;
-  repelStrength+=weight;
-  events.push({...event,strength:weight,persistent:true});
- }
- actor.path.soundEventCache=soundCache;
  let outX=tx/targetDistance,outZ=tz/targetDistance;
  // Radial event influence decays smoothly with distance; tangent force prevents head-on orbiting.
  const repelLen=Math.hypot(repelX,repelZ)||1,tangentLen=Math.hypot(tangentX,tangentZ)||1;
@@ -70,7 +58,10 @@ function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
  actor.path.soundSteering.set(outX,0,outZ);
  actor.path.repulsiveSteering=actor.path.soundSteering.clone().sub(new THREE.Vector3(tx/targetDistance,0,tz/targetDistance));
  actor.path.repulsiveStrength=repelStrength;
- return{x:outX,z:outZ,repelX:repelLen>0?repelX/repelLen:0,repelZ:repelLen>0?repelZ/repelLen:0,repelStrength,mode:'radial-internal-sound-events',repulsion:Math.min(1,repelStrength),blocker:nearest,centroids:0,events};
+ const soundResult={x:outX,z:outZ,repelX:repelLen>0?repelX/repelLen:0,repelZ:repelLen>0?repelZ/repelLen:0,repelStrength,mode:'radial-internal-sound-events',repulsion:Math.min(1,repelStrength),blocker:nearest,centroids:0,events};
+ actor.path.soundEvents=events;
+ actor.path.lastSoundSteering=soundResult;
+ return soundResult;
 }function hash(x,z,n=0){const v=Math.sin(x*127.1+z*311.7+n*74.7)*43758.5453;return v-Math.floor(v)}
 function makeChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);world.add(g);g.userData.obstacles=[];g.userData.rayObstacles=[];
  const road=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),mats.road);road.rotation.x=-Math.PI/2;road.position.set(CHUNK/2,-.06,CHUNK/2);road.userData.recastWalkable=true;g.add(road);
