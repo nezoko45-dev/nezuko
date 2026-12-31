@@ -498,7 +498,7 @@ function perlinFieldDirection(x,z,scale,seed){
  if(l<1e-6){vx=Math.cos(seed);vz=Math.sin(seed);l=1}
  return {x:vx/l,z:vz/l};
 }
-function crossProductLosSteering(actor,p,target,records,radius){const f=localVectorFieldSteering(actor,p,target,records,radius);return{...f,blocked:false,side:actor.userData?._wallFieldSide||1};}
+function crossProductLosSteering(actor,p,target,records,radius){const f=localVectorFieldSteering(actor,p,target,records,radius);return{...f,blocked:false,side:1};}
 function moveWithFloorVectorNodes(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;
  const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.hypot(target.x-p.x,target.z-p.z);
