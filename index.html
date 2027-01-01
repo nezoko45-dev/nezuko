@@ -151,6 +151,16 @@ function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){
  }
  // Progress is driven by dt from the game's requestAnimationFrame update loop.
  trail.progress=Math.min(1,trail.progress+(travelSpeed*dt)/trail.length);
+ // Draw the live spline path only while trail debug gizmos are enabled.
+ let trailLine=ud._splineTrailGizmo;
+ if(window.__repulsionGizmosVisible){
+  const drawPoints=trail.curve.getPoints(48);
+  if(!trailLine){
+   trailLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(drawPoints),new THREE.LineBasicMaterial({color:0x55eaff,transparent:true,opacity:.95,depthWrite:false}));
+   trailLine.name="NPC_Trail_Gizmos";trailLine.frustumCulled=false;trailLine.renderOrder=3;ud._splineTrailGizmo=trailLine;scene.add(trailLine);
+  }else{trailLine.geometry.setFromPoints(drawPoints);trailLine.visible=true;}
+ }else if(trailLine){trailLine.visible=false;}
+
  const next=trail.curve.getPointAt(trail.progress),previous=trail.previous||trail.curve.getPointAt(0),sx=next.x-previous.x,sz=next.z-previous.z;
  if(Math.hypot(sx,sz)>.0001)moveStep(sx,sz);
  trail.previous=next.clone();
@@ -616,5 +626,5 @@ function tick(){
 requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);time+=dt;if(started&&!gameOver){const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw)),dir=new THREE.Vector3();if(keys.KeyW)dir.add(forward);if(keys.KeyS)dir.sub(forward);if(keys.KeyD)dir.add(right);if(keys.KeyA)dir.sub(right);if(dir.lengthSq()){dir.normalize();const speed=keys.ShiftLeft||keys.ShiftRight?8:5;player.position.copy(move(player.position,dir.x*speed*dt,dir.z*speed*dt,.42));player.rotation.y=Math.atan2(dir.x,dir.z)}if(dodge>0)dodge-=dt;if(invuln>0)invuln-=dt;for(const a of allies)updateAlly(a,dt);updateBoss(dt);if(aiGizmos&&alive){aiLine.geometry.setFromPoints([bossRoot.position.clone().add(new THREE.Vector3(0,1.5,0)),nearestTarget()?.pos.clone().add(new THREE.Vector3(0,1,0))||bossRoot.position]);aiLine.visible=true}else aiLine.visible=false;if(bossMixer)bossMixer.update(dt);for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.v.y-=9*dt;p.mesh.position.addScaledVector(p.v,dt);p.mesh.scale.multiplyScalar(.97);if(p.life<=0){scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();particles.splice(i,1)}}const camOffset=new THREE.Vector3(Math.sin(yaw)*10,6+pitch*5,Math.cos(yaw)*10);const desired=player.position.clone().add(camOffset);camera.position.lerp(desired,1-Math.exp(-dt*7));camera.lookAt(player.position.clone().add(new THREE.Vector3(0,1.2,0)));updateChunks(player.position);updateHUD()}renderer.render(scene,camera)}
 updateChunks(player.position);bossRoot.position.set(20,0,-18);tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
-window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;if(scene)for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
+window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;if(scene)for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos"||root?.name==="NPC_Trail_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos"||child?.name==="NPC_Trail_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
 </script></body></html>
