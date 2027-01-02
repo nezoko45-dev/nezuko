@@ -110,9 +110,7 @@ function updateRepulsionVectorGizmo(actor,p,target,steering){
 window.__repulsionGizmosVisible=false;
 window.__npcTrailVisible=false;
 window.addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){window.__npcTrailVisible=!window.__npcTrailVisible;for(const line of scene?.children||[])if(line?.name==='NPC_Frozen_Target_Trail')line.visible=window.__npcTrailVisible;}});
-function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){
- return plainDirectMove(actor,target,speed,dt,moveStep);
-}
+function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){return virtualKeyboardMove(actor,target,speed,dt,records,radius,moveStep);}
 function hash(x,z,n=0){const v=Math.sin(x*127.1+z*311.7+n*74.7)*43758.5453;return v-Math.floor(v)}
 function makeChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);world.add(g);g.userData.obstacles=[];g.userData.rayObstacles=[];
  const road=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),mats.road);road.rotation.x=-Math.PI/2;road.position.set(CHUNK/2,-.06,CHUNK/2);road.userData.recastWalkable=true;g.add(road);
