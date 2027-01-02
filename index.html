@@ -732,7 +732,7 @@ function setFOVDebug(show){
 
 function nezukoObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:Math.hypot(o.hx,o.hz),key:o}))}
 function sampleMoveActor(actor,target,speed,dt,radius=.4){
- return sampleBridgeNavigate(actor,target,speed,dt,nezukoObstacleRecords(),radius,(dx,dz)=>{const next=move(actor.position,dx,dz,radius);actor.position.copy(next)});
+ return sampleBridgeNavigate(actor,target,speed,dt,nezukoObstacleRecords(),radius,(dx,dz)=>{const p=actor.position,origin=p.clone(),candidates=[[dx,dz],[dx,0],[0,dz]];let best=origin.clone(),bestScore=-Infinity;for(const [mx,mz] of candidates){p.copy(origin);p.copy(move(p,mx,mz,radius));const score=(p.x-origin.x)*dx+(p.z-origin.z)*dz;if(score>bestScore){bestScore=score;best.copy(p)}}p.copy(best)});
 }
 
 const clock=new THREE.Clock();let time=0;function updateAlly(a,dt){if(!a.alive){a.respawn-=dt;if(a.respawn<=0){a.alive=true;a.hp=100;a.group.visible=true;a.group.position.set(player.position.x+(Math.random()-.5)*18,0,player.position.z-12-Math.random()*8)}return}a.think-=dt;const d=a.group.position.distanceTo(bossRoot.position);if(d<22){const away=a.group.position.clone().sub(bossRoot.position).setY(0).normalize();sampleMoveActor(a.group,a.group.position.clone().add(away),d<8?7:4,dt,.35)}else if(a.think<=0){a.think=2+Math.random()*3;a.goal=new THREE.Vector3(a.group.position.x+(Math.random()-.5)*18,0,a.group.position.z+(Math.random()-.5)*18)}if(a.goal){const dir=a.goal.clone().sub(a.group.position).setY(0);if(dir.length()<.8)a.goal=null;else{dir.normalize();sampleMoveActor(a.group,a.goal,2.3,dt,.35)}}const hit=d<2.4&&bossAttack<=0;if(hit){a.hp-=25;a.respawn=5;a.alive=false;a.group.visible=false;}}
