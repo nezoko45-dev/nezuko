@@ -257,20 +257,20 @@ function perlinRangeNoise1D(x){
 function enemyTargetInRange(actor,target,now){
  const ud=actor.userData||(actor.userData={});
  if(!Number.isFinite(ud._rangeNoiseSeed))ud._rangeNoiseSeed=Math.random()*10000;
- // Guaranteed Perlin-timed lock breaks make target dropping visible, not a rare near-zero coincidence.
+ // Perlin schedules a fresh target lock; it never disables infinite-range detection.
  if(!Number.isFinite(ud._nextRangeDropAt))ud._nextRangeDropAt=now+2200+(ud._rangeNoiseSeed%3600);
- if(now>=ud._nextRangeDropAt){ud._rangeDropUntil=now+650;ud._nextRangeDropAt=now+5200+(ud._rangeNoiseSeed%4800);}
- if(now<(ud._rangeDropUntil||0)){ud._rangeDropout=true;return false;}
+ if(now>=ud._nextRangeDropAt){
+  ud._perlinRetarget=true;
+  ud._nextRangeDropAt=now+1800+perlinRangeNoise1D(now*.00019+ud._rangeNoiseSeed+31)*6200;
+ }
  const u=perlinRangeNoise1D(now*.00042+ud._rangeNoiseSeed);
- if(u<=.12){ud._rangeDropout=true;return false}
+ if(u>.91)ud._perlinRetarget=true;
  ud._rangeDropout=false;
- // Detection has no distance cap: Perlin controls dropout timing, not maximum range.
- const range=Infinity;
- const dx=target.x-actor.position.x,dz=target.z-actor.position.z;
- return Math.hypot(dx,dz)<=range;
+ // Detection remains uncapped; Perlin randomizes when a new target is selected.
+ return Number.isFinite(target.x)&&Number.isFinite(target.z);
 }
 
-function nearestTarget(){const now=performance.now(),list=[{pos:player.position,type:'player',obj:player},...allies.filter(a=>a.alive).map(a=>({pos:a.group.position,type:'ally',obj:a}))].filter(t=>enemyTargetInRange(bossRoot,t.pos,now));list.sort((a,b)=>a.pos.distanceTo(bossRoot.position)-b.pos.distanceTo(bossRoot.position));return list[0]||null}
+function nearestTarget(){const now=performance.now(),list=[{pos:player.position,type:'player',obj:player},...allies.filter(a=>a.alive).map(a=>({pos:a.group.position,type:'ally',obj:a}))].filter(t=>enemyTargetInRange(bossRoot,t.pos,now));if(bossRoot.userData?._perlinRetarget){bossRoot.userData._perlinRetarget=false;return list.length?list[Math.floor(Math.random()*list.length)]:null}list.sort((a,b)=>a.pos.distanceTo(bossRoot.position)-b.pos.distanceTo(bossRoot.position));return list[0]||null}
 function burst(pos,color,count=18){for(let i=0;i<count;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.07+Math.random()*.08,6,5),new THREE.MeshBasicMaterial({color,transparent:true}));m.position.copy(pos);scene.add(m);const v=new THREE.Vector3((Math.random()-.5)*7,Math.random()*6,(Math.random()-.5)*7);particles.push({mesh:m,v,life:.6+Math.random()*.5})}}
 const particles=[];function damagePlayer(amount){if(invuln>0||gameOver)return;playerHP=Math.max(0,playerHP-amount);invuln=.7;burst(player.position.clone().add(new THREE.Vector3(0,1,0)),0x55ddff,14);if(playerHP<=0){playerHP=100;player.position.set(0,0,8);$('message').textContent='YOU FELL — BACK INTO THE FIGHT';}updateHUD()}
 function damageBoss(amount){if(!alive)return;bossHP=Math.max(0,bossHP-amount);burst(bossRoot.position.clone().add(new THREE.Vector3(0,1.5,0)),0xff5a9d,8);if(bossHP<=0){alive=false;deadAt=performance.now()/1000;playBoss('die');$('message').textContent='NEZUKO DEFEATED';}updateHUD()}
