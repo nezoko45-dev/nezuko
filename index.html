@@ -669,7 +669,7 @@ function breadcrumbTrailTarget(actor,target,spacing=2.2,reach=.85,records=[],act
  path.breadcrumbTrail=true;
  return trail[index];
 }
-function sampleMoveActor(actor,target,speed,dt,radius=.4){target=breadcrumbTrailTarget(actor,target,5,1.05,nezukoObstacleRecords(),radius);
+function sampleMoveActor(actor,target,speed,dt,radius=.4){target=breadcrumbTrailTarget(actor,target,2.2,.85,nezukoObstacleRecords(),radius);
  return sampleBridgeNavigate(actor,target,speed,dt,nezukoObstacleRecords(),radius,(dx,dz)=>{const p=actor.position,origin=p.clone(),candidates=[[dx,dz],[dx,0],[0,dz]];let best=origin.clone(),bestScore=-Infinity;for(const [mx,mz] of candidates){p.copy(origin);p.copy(move(p,mx,mz,radius));const score=(p.x-origin.x)*dx+(p.z-origin.z)*dz;if(score>bestScore){bestScore=score;best.copy(p)}}p.copy(best)});
 }
 
