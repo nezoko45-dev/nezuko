@@ -167,6 +167,7 @@ function virtualKeyboardMove(actor,target,speed,dt,records,radius,moveStep){
  ud._softwareInputNavigation={active:moved,arrived:distance<=step+.15,mode:"object-generated-500",blocked:!!blocker,samples:blocker?500:0,lookDelta,side:input.bypassSide||0};
  return moved;
 }
+function moveActor(actor,target,speed,dt,radius=.4){const p=actor?.position;if(!p)return false;return virtualKeyboardMove(actor,target,speed,dt,nezukoObstacleRecords(),radius,(dx,dz)=>{const q=move(p,dx,dz,radius);p.copy(q)});}
 function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){return virtualKeyboardMove(actor,target,speed,dt,records,radius,moveStep);}
 function hash(x,z,n=0){const v=Math.sin(x*127.1+z*311.7+n*74.7)*43758.5453;return v-Math.floor(v)}
 function makeChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);world.add(g);g.userData.obstacles=[];g.userData.rayObstacles=[];
